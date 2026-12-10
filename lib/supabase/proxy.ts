@@ -29,7 +29,7 @@ export async function updateSession(request: NextRequest) {
   if (user && isAuthPage) {
     const { data: membership } = await supabase.from("agency_memberships").select("role").eq("user_id", user.id).eq("status", "active").limit(1).maybeSingle();
     const url = request.nextUrl.clone();
-    url.pathname = membership?.role === "worker" ? "/employee/dashboard" : membership?.role === "client" ? "/client/dashboard" : "/agency/dashboard";
+    url.pathname = !membership ? "/onboarding" : membership.role === "worker" ? "/employee/dashboard" : membership.role === "client" ? "/client/dashboard" : "/agency/dashboard";
     return NextResponse.redirect(url);
   }
   return response;
