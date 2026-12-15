@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { shiftInterval } from "@/lib/dates";
 import { ADMIN_ROLES, requireRole, SCHEDULER_ROLES } from "@/lib/session";
+import { sendOnce } from "@/lib/notify/dispatch";
 import { sendMagicLink } from "@/lib/site";
 
 function fail(path: string, message: string): never {
@@ -206,10 +207,38 @@ export async function offerWorker(formData: FormData) {
   const workerId = Number(formData.get("workerId"));
   const hours = Number(formData.get("hours") || 4);
   if (!bookingId || !workerId) fail(`/agency/bookings/${bookingId || ""}`, "Choose an eligible worker");
-  const { error } = await session.supabase.rpc("offer_shift", { p_booking_id: bookingId, p_worker_id: workerId, p_hours: hours });
+  const { data: offerId, error } = await session.supabase.rpc("offer_shift", { p_booking_id: bookingId, p_worker_id: workerId, p_hours: hours });
   if (error) fail(`/agency/bookings/${bookingId}`, error.message);
+  const [{ data: worker }, { data: booking }] = await Promise.all([
+    session.supabase.from("workers").select("display_name, email, phone").eq("id", workerId).maybeSingle(),
+    session.supabase.from("bookings").select("starts_at, clients(company_name)").eq("id", bookingId).maybeSingle(),
+  ]);
+  if (worker && (worker.email || worker.phone)) {
+    try {
+      await sendOnce(session.supabase, session.membership.agency_id, {
+        dedupeKey: `offer:${offerId}`,
+        email: worker.email,
+        phone: worker.phone,
+        subject: "Shift offer",
+        body: `${worker.display_name}, you have a shift offer at ${oneClient(booking?.clients) || "a client"} starting ${booking?.starts_at ?? ""}. Open ShiftPilot to accept or decline. It expires in ${hours} hours.`,
+      });
+    } catch {
+      // The offer is saved. Delivery can be retried from the dashboard notices.
+    }
+  }
   revalidatePath(`/agency/bookings/${bookingId}`);
   redirect(`/agency/bookings/${bookingId}?notice=Offer sent`);
+}
+
+export async function raiseInvoice(formData: FormData) {
+  const session = await requireRole(["owner", "admin", "finance"]);
+  const clientId = Number(formData.get("clientId"));
+  if (!clientId) fail("/agency/finance", "Choose a client");
+  const { error } = await session.supabase.rpc("raise_client_invoice", { p_client_id: clientId });
+  if (error) fail("/agency/finance", error.message);
+  revalidatePath("/agency/finance");
+  revalidatePath("/client/invoices");
+  redirect("/agency/finance?notice=Invoice raised from locked timesheets");
 }
 
 export async function updateVenuePin(formData: FormData) {
@@ -319,6 +348,11 @@ export async function reviewTimesheet(formData: FormData) {
   if (error) fail(destination, error.message);
   revalidatePath(destination);
   redirect(`${destination}?notice=Timesheet updated`);
+}
+
+function oneClient(value: { company_name: string } | { company_name: string }[] | null | undefined) {
+  if (!value) return "";
+  return Array.isArray(value) ? value[0]?.company_name ?? "" : value.company_name;
 }
 
 function extensionFor(type: string) {

@@ -261,6 +261,27 @@ async function main() {
   if (offerRow.rows[0].status !== "declined") throw new Error(`Offer status ${offerRow.rows[0].status}`);
   if (positionStatus.rows[0].status !== "open") throw new Error(`Cascade left the position ${positionStatus.rows[0].status}`);
 
+  await become(ownerId);
+  const notices = (await client.query(`select public.list_operational_notices() as notices`)).rows[0].notices;
+  if (!Array.isArray(notices)) throw new Error("Operational notices were not a list");
+  const invoiceId = (await client.query(`select public.raise_client_invoice($1) as id`, [clientId])).rows[0].id;
+  const invoice = (await client.query(`select subtotal, vat_amount, total from public.invoices where id = $1`, [invoiceId])).rows[0];
+  const billed = (await client.query(`select payable_minutes from public.timesheets where id = $1`, [timesheetId])).rows[0];
+  const netPence = Math.round((Math.floor(Number(billed.payable_minutes)) * Math.round(18.5 * 100)) / 60);
+  const vatPence = Math.round((netPence * 2000) / 10000);
+  if (Math.round(Number(invoice.subtotal) * 100) !== netPence) throw new Error(`Invoice net ${invoice.subtotal} did not match ${netPence} pence`);
+  if (Math.round(Number(invoice.vat_amount) * 100) !== vatPence) throw new Error(`Invoice VAT ${invoice.vat_amount} did not match ${vatPence} pence`);
+  if (Math.round(Number(invoice.total) * 100) !== netPence + vatPence) throw new Error(`Invoice total ${invoice.total}`);
+  await client.query("reset role");
+  await expectRaise(
+    () => asUser(ownerId, () => client.query(`select public.raise_client_invoice($1)`, [clientId])),
+    "No locked timesheets are waiting to be invoiced",
+  );
+  await expectRaise(
+    () => asUser(clientUserId, () => client.query(`select public.raise_client_invoice($1)`, [clientId])),
+    "Finance access required",
+  );
+
   console.log("RLS and payroll rules passed");
 }
 

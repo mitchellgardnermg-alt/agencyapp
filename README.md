@@ -13,6 +13,8 @@ Copy `.env.example` to `.env.local` and set the Supabase URL, publishable key an
 
 Apply every file in `supabase/migrations`, in filename order, to the Supabase project those environment variables point at. This repository does not name a Supabase project.
 
+Offer, late clock-in and document-expiry emails use Resend when `RESEND_API_KEY` and `RESEND_FROM` are set. SMS uses Twilio when `SMS_PROVIDER=twilio` and the Twilio variables are set. Leave `SMS_PROVIDER=none` to send email only. Do not commit those secrets.
+
 ## Checks
 
 ```bash

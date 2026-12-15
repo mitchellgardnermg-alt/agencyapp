@@ -3,6 +3,7 @@ import { addDays, londonToday, zonedWallTimeToUtc } from "@/lib/dates";
 import { documentExpiryState } from "@/lib/domain/assignment";
 import { formatWhen, labelStatus } from "@/lib/format";
 import { one } from "@/lib/rows";
+import { dispatchOperationalNotices } from "@/lib/notify/dispatch";
 import { requireRole, STAFF_ROLES } from "@/lib/session";
 
 export default async function DashboardPage() {
@@ -20,6 +21,8 @@ export default async function DashboardPage() {
     session.supabase.from("bookings").select("id, starts_at, ends_at, status, workers_required, clients(company_name), venues(name), job_roles(name), shift_positions(status)").eq("agency_id", agencyId).gte("starts_at", new Date().toISOString()).neq("status", "cancelled").order("starts_at").limit(6),
   ]);
 
+  const noticeError = await dispatchOperationalNotices(session.supabase, agencyId).catch(() => "Notices could not be sent");
+
   const metrics = [
     { label: "Shifts today", value: String(todayBookings.count ?? 0), note: "Starting in London today" },
     { label: "Open positions", value: String(openPositions.count ?? 0), note: "Still to fill" },
@@ -29,6 +32,7 @@ export default async function DashboardPage() {
 
   return (
     <>
+      {noticeError && <p className="form-error">{noticeError}</p>}
       <div className="intro">
         <div>
           <h2>Today</h2>
