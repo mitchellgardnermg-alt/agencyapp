@@ -8,6 +8,7 @@ import { integrationIdentifier, stripeClient } from "@/lib/billing/stripe";
 import { requireSeatCapacity } from "@/lib/billing/guard";
 import { ADMIN_ROLES, requireRole } from "@/lib/session";
 import { sendMagicLink, siteUrl } from "@/lib/site";
+import { createServiceClient } from "@/lib/supabase/service";
 
 function fail(message: string, path = "/agency/settings"): never {
   redirect(`${path}?error=${encodeURIComponent(message)}`);
@@ -23,6 +24,14 @@ const inviteSchema = z.object({
   email: z.string().trim().email(),
   role: z.enum(["admin", "scheduler", "finance"]),
 });
+
+function billingClient() {
+  try {
+    return createServiceClient();
+  } catch {
+    fail("Add the Supabase service role key before taking payment");
+  }
+}
 
 export async function updateBranding(formData: FormData) {
   const session = await requireRole(ADMIN_ROLES);
@@ -93,18 +102,23 @@ export async function startCheckout(formData: FormData) {
   } catch {
     fail("Add the Stripe secret key before taking payment");
   }
-  const { data: existingCustomer, error: customerError } = await session.supabase.rpc("billing_customer_id");
+  const billing = billingClient();
+  const agencyId = session.membership.agency_id;
+  const { data: existingCustomer, error: customerError } = await billing.rpc("billing_customer_id", { p_agency_id: agencyId });
   if (customerError) fail(customerError.message);
   let customerId = typeof existingCustomer === "string" ? existingCustomer : "";
   if (!customerId) {
     const customer = await stripe.customers.create({
       email: profile?.email ?? undefined,
       name: agency.display_name || agency.name,
-      metadata: { agency_id: String(session.membership.agency_id) },
+      metadata: { agency_id: String(agencyId) },
     });
-    const { error: attachError } = await session.supabase.rpc("attach_stripe_customer", { p_customer: customer.id });
+    const { error: attachError } = await billing.rpc("attach_stripe_customer", {
+      p_agency_id: agencyId,
+      p_customer: customer.id,
+    });
     if (attachError) {
-      const { data: retry } = await session.supabase.rpc("billing_customer_id");
+      const { data: retry } = await billing.rpc("billing_customer_id", { p_agency_id: agencyId });
       customerId = typeof retry === "string" ? retry : "";
       if (!customerId) fail(attachError.message);
     } else {
@@ -132,7 +146,9 @@ export async function startCheckout(formData: FormData) {
 
 export async function openBillingPortal() {
   const session = await requireRole(["owner"]);
-  const { data: customerId, error } = await session.supabase.rpc("billing_customer_id");
+  const { data: customerId, error } = await billingClient().rpc("billing_customer_id", {
+    p_agency_id: session.membership.agency_id,
+  });
   if (error) fail(error.message);
   if (typeof customerId !== "string" || !customerId) fail("Subscribe before opening the billing portal");
   let stripe;

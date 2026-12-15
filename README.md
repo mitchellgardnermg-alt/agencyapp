@@ -40,12 +40,13 @@ Apply these in filename order, on the project behind `NEXT_PUBLIC_SUPABASE_URL`:
 9. `202612151002_availability_offers_geofence.sql`
 10. `202612151003_invoices_notices.sql`
 11. `202612151004_billing_branding_gdpr.sql`
+12. `202612151005_function_execute_grants.sql`
 
 ### Environment
 
 `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_SITE_URL`.
 
-`SUPABASE_SERVICE_ROLE_KEY` for the cron route and the Stripe webhook. It bypasses row-level security. Keep it on the server.
+`SUPABASE_SERVICE_ROLE_KEY` for the cron route, the Stripe webhook, and the owner's Checkout and Customer Portal (those billing RPCs are not granted to signed-in users). It bypasses row-level security. Keep it on the server.
 
 `RESEND_API_KEY` and `RESEND_FROM` for email. The agency's sender name is used with the address in `RESEND_FROM`.
 

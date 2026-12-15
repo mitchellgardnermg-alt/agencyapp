@@ -349,6 +349,44 @@ async function main() {
   ));
   if (hiddenAvatars.rows.length !== 0) throw new Error("Another agency could read avatars");
 
+  const adminUserId = (await client.query(
+    `insert into auth.users (email, raw_user_meta_data) values ('admin@example.com', '{"full_name":"Alex Admin"}') returning id`,
+  )).rows[0].id;
+  await client.query(
+    `insert into public.agency_memberships (agency_id, user_id, role, status) values ($1, $2, 'admin', 'active')`,
+    [agencyId, adminUserId],
+  );
+  const spareWorkerId = (await client.query(
+    `insert into public.workers (agency_id, display_name, employee_number, email, status)
+     values ($1, 'Spare Worker', 'SP-2002', 'spare@example.com', 'active') returning id`,
+    [agencyId],
+  )).rows[0].id;
+  await expectRaise(
+    () => asUser(workerUserId, () => client.query(`select public.anonymise_worker($1)`, [spareWorkerId])),
+    "Worker not found",
+  );
+  await expectRaise(
+    () => asUser(financeUserId, () => client.query(`select public.anonymise_worker($1)`, [spareWorkerId])),
+    "Worker not found",
+  );
+  await expectRaise(
+    () => asUser(otherOwnerId, () => client.query(`select public.anonymise_worker($1)`, [workerId])),
+    "Worker not found",
+  );
+  await expectRaise(
+    () => asUser(workerUserId, () => client.query(`select public.verify_worker_document($1, 'reject')`, [rtwId])),
+    "Document not found",
+  );
+  await expectRaise(
+    () => asUser(financeUserId, () => client.query(`select public.offer_shift($1, $2, 4)`, [offerBookingId, workerId])),
+    "scheduler access required",
+  );
+  await become(adminUserId);
+  await client.query(`select public.anonymise_worker($1)`, [spareWorkerId]);
+  await client.query("reset role");
+  const spare = (await client.query(`select email, status from public.workers where id = $1`, [spareWorkerId])).rows[0];
+  if (spare.email !== null || spare.status !== "inactive") throw new Error("Admin could not anonymise a worker in their agency");
+
   await become(ownerId);
   await client.query(`select public.anonymise_worker($1)`, [workerId]);
   await client.query("reset role");
@@ -384,9 +422,69 @@ async function main() {
   await client.query("reset role");
   if (!maintenance || !Array.isArray(maintenance.notices)) throw new Error("Scheduled maintenance did not return notices");
 
-  await become(ownerId);
-  await client.query(`select public.attach_stripe_customer('cus_harbour')`);
+  await expectRaise(
+    () => asUser(ownerId, () => client.query(`select public.attach_stripe_customer($1, 'cus_harbour')`, [agencyId])),
+    "permission denied",
+  );
+  await expectRaise(
+    () => asUser(ownerId, () => client.query(`select public.billing_customer_id($1)`, [agencyId])),
+    "permission denied",
+  );
+  await expectRaise(
+    () => asUser(workerUserId, () => client.query(`select public.expire_and_cascade_offers()`)),
+    "permission denied",
+  );
+  await expectRaise(
+    () => asUser(ownerId, () => client.query(`select public.expire_and_cascade_offers()`)),
+    "permission denied",
+  );
+
+  const signedIn = [
+    "public.accept_my_invites()",
+    "public.anonymise_worker(bigint)",
+    "public.assign_worker_to_booking(bigint,bigint)",
+    "public.bootstrap_agency(text)",
+    "public.clock_shift(bigint,text,numeric,numeric,boolean)",
+    "public.get_client_bookings()",
+    "public.get_my_shift_offers()",
+    "public.get_shift_workspace()",
+    "public.list_operational_notices()",
+    "public.offer_shift(bigint,bigint,integer)",
+    "public.raise_client_invoice(bigint)",
+    "public.respond_to_shift_offer(bigint,text)",
+    "public.review_timesheet(bigint,text,text)",
+    "public.verify_worker_document(bigint,text)",
+  ];
+  const serviceOnly = [
+    "public.expire_and_cascade_offers()",
+    "public.attach_stripe_customer(bigint,text)",
+    "public.billing_customer_id(bigint)",
+    "public.run_scheduled_maintenance()",
+    "public.apply_subscription_state(text,text,text,text,timestamptz,text)",
+  ];
+  for (const signature of signedIn) {
+    const granted = (await client.query(`select has_function_privilege('authenticated', $1, 'execute') as ok`, [signature])).rows[0].ok;
+    const anon = (await client.query(`select has_function_privilege('anon', $1, 'execute') as ok`, [signature])).rows[0].ok;
+    if (!granted) throw new Error(`Signed-in users cannot call ${signature}`);
+    if (anon) throw new Error(`anon can call ${signature}`);
+  }
+  for (const signature of serviceOnly) {
+    const granted = (await client.query(`select has_function_privilege('authenticated', $1, 'execute') as ok`, [signature])).rows[0].ok;
+    const anon = (await client.query(`select has_function_privilege('anon', $1, 'execute') as ok`, [signature])).rows[0].ok;
+    const service = (await client.query(`select has_function_privilege('service_role', $1, 'execute') as ok`, [signature])).rows[0].ok;
+    if (granted || anon || !service) throw new Error(`${signature} is not limited to the service role`);
+  }
+
+  await client.query("select set_config('request.jwt.claim.sub', '', false)");
+  await client.query("set role service_role");
+  await client.query(`select public.attach_stripe_customer($1, 'cus_harbour')`, [agencyId]);
+  const customer = (await client.query(`select public.billing_customer_id($1) as id`, [agencyId])).rows[0].id;
+  await expectRaise(
+    () => client.query(`select public.expire_and_cascade_offers()`),
+    "Active account required",
+  );
   await client.query("reset role");
+  if (customer !== "cus_harbour") throw new Error(`Billing customer was ${customer}`);
   await client.query(
     `select public.apply_subscription_state('cus_harbour', 'sub_harbour', 'active', 'growth', now() + interval '30 days', null)`,
   );
