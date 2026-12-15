@@ -1,4 +1,5 @@
 "use server";
+
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
@@ -7,7 +8,11 @@ export async function signUp(formData: FormData) {
   const fullName = String(formData.get("fullName") ?? "").trim();
   const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
-  const { error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName } } });
+  if (password.length < 8) redirect("/auth/sign-up?error=Use at least 8 characters");
+  const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName } } });
   if (error) redirect(`/auth/sign-up?error=${encodeURIComponent(error.message)}`);
-  redirect("/onboarding?checkEmail=1");
+  if (!data.session) {
+    redirect("/auth/login?notice=Check your email to confirm the account, then sign in to name your agency.");
+  }
+  redirect("/onboarding");
 }

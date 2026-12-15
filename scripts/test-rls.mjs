@@ -1,0 +1,513 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import pg from "pg";
+
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) {
+  console.error("DATABASE_URL is required to run RLS tests");
+  process.exit(1);
+}
+
+const { Client } = pg;
+const client = new Client({ connectionString: databaseUrl });
+const root = new URL("..", import.meta.url).pathname;
+
+function sqlFile(path) {
+  return readFileSync(join(root, path), "utf8");
+}
+
+async function applyMigrations() {
+  await client.query(sqlFile("supabase/tests/prelude.sql"));
+  const files = readdirSync(join(root, "supabase/migrations")).filter((name) => name.endsWith(".sql")).sort();
+  for (const file of files) {
+    try {
+      await client.query(sqlFile(join("supabase/migrations", file)));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`${file}: ${message}`);
+    }
+  }
+}
+
+async function asUser(userId, fn) {
+  await client.query("begin");
+  try {
+    await client.query("select set_config('request.jwt.claim.sub', $1, true)", [userId]);
+    await client.query("set local role authenticated");
+    const value = await fn();
+    await client.query("rollback");
+    return value;
+  } catch (error) {
+    await client.query("rollback");
+    throw error;
+  }
+}
+
+async function become(userId) {
+  await client.query("select set_config('request.jwt.claim.sub', $1, false)", [userId]);
+  await client.query("set role authenticated");
+}
+
+async function expectRaise(fn, text) {
+  try {
+    await fn();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!message.includes(text)) throw new Error(`Expected "${text}" but got "${message}"`);
+    return;
+  }
+  throw new Error(`Expected failure containing "${text}"`);
+}
+
+async function main() {
+  await client.connect();
+  await applyMigrations();
+
+  const ownerId = (await client.query(
+    `insert into auth.users (email, raw_user_meta_data) values ('owner@example.com', '{"full_name":"Olivia Owner"}') returning id`,
+  )).rows[0].id;
+  const workerUserId = (await client.query(
+    `insert into auth.users (email, raw_user_meta_data) values ('worker@example.com', '{"full_name":"Sam Worker"}') returning id`,
+  )).rows[0].id;
+  const clientUserId = (await client.query(
+    `insert into auth.users (email, raw_user_meta_data) values ('client@example.com', '{"full_name":"River Kitchen"}') returning id`,
+  )).rows[0].id;
+
+  await become(ownerId);
+  const agencyId = (await client.query(`select public.bootstrap_agency('Harbour Hospitality') as id`)).rows[0].id;
+  await client.query("reset role");
+
+  const roleId = (await client.query(
+    `select id from public.job_roles where agency_id = $1 and name = 'Kitchen Porter'`,
+    [agencyId],
+  )).rows[0].id;
+  const clientId = (await client.query(
+    `insert into public.clients (agency_id, company_name, email) values ($1, 'River Kitchen', 'client@example.com') returning id`,
+    [agencyId],
+  )).rows[0].id;
+  const venueId = (await client.query(
+    `insert into public.venues (agency_id, client_id, name) values ($1, $2, 'Main Kitchen') returning id`,
+    [agencyId, clientId],
+  )).rows[0].id;
+  const workerId = (await client.query(
+    `insert into public.workers (agency_id, display_name, employee_number, email, status)
+     values ($1, 'Sam Worker', 'SP-2001', 'worker@example.com', 'active') returning id`,
+    [agencyId],
+  )).rows[0].id;
+  await client.query(
+    `insert into public.worker_roles (agency_id, worker_id, job_role_id, pay_rate) values ($1, $2, $3, 14.00)`,
+    [agencyId, workerId, roleId],
+  );
+  const starts = new Date(Date.now() + 3 * 86400000).toISOString();
+  const ends = new Date(Date.now() + 3 * 86400000 + 8 * 3600000).toISOString();
+  const bookingId = (await client.query(
+    `insert into public.bookings (agency_id, client_id, venue_id, job_role_id, status, starts_at, ends_at, break_minutes, workers_required, pay_rate, charge_rate)
+     values ($1, $2, $3, $4, 'unfilled', $5, $6, 30, 1, 12.50, 18.50) returning id`,
+    [agencyId, clientId, venueId, roleId, starts, ends],
+  )).rows[0].id;
+
+  await client.query(
+    `insert into public.invites (agency_id, email, role, worker_id, invited_by) values ($1, 'worker@example.com', 'worker', $2, $3)`,
+    [agencyId, workerId, ownerId],
+  );
+  await client.query(
+    `insert into public.invites (agency_id, email, role, client_id, invited_by) values ($1, 'client@example.com', 'client', $2, $3)`,
+    [agencyId, clientId, ownerId],
+  );
+  await become(workerUserId);
+  await client.query("select public.accept_my_invites()");
+  await client.query("reset role");
+  await become(clientUserId);
+  await client.query("select public.accept_my_invites()");
+  await client.query("reset role");
+
+  await expectRaise(
+    () => asUser(ownerId, () => client.query(`select public.assign_worker_to_booking($1, $2)`, [bookingId, workerId])),
+    "Right-to-work evidence with a check date is required",
+  );
+
+  const rtwId = (await client.query(
+    `insert into public.worker_documents (agency_id, worker_id, document_type, status, share_code, checked_on)
+     values ($1, $2, 'right_to_work', 'pending', 'W12345678', (select (starts_at at time zone 'Europe/London')::date from public.bookings where id = $3))
+     returning id`,
+    [agencyId, workerId, bookingId],
+  )).rows[0].id;
+  const hygieneId = (await client.query(
+    `insert into public.worker_documents (agency_id, worker_id, document_type, status, storage_path, expires_on)
+     values ($1, $2, 'food_hygiene_l2', 'pending', $3, '2027-05-01') returning id`,
+    [agencyId, workerId, `${agencyId}/${workerId}/hygiene.pdf`],
+  )).rows[0].id;
+
+  await asUser(ownerId, async () => {
+    const updated = await client.query(`update public.worker_documents set status = 'verified' where id = $1`, [rtwId]);
+    if (updated.rowCount !== 0) throw new Error("A direct edit verified a document");
+  });
+
+  await become(ownerId);
+  await client.query(`select public.verify_worker_document($1, 'approve')`, [rtwId]);
+  await client.query(`select public.verify_worker_document($1, 'approve')`, [hygieneId]);
+  await expectRaise(
+    () => asUser(ownerId, () => client.query(`select public.assign_worker_to_booking($1, $2)`, [bookingId, workerId])),
+    "No matching availability has been submitted",
+  );
+  await client.query("reset role");
+  await client.query(
+    `insert into public.availability (agency_id, worker_id, starts_at, ends_at, kind)
+     select $1, $2, starts_at - interval '1 hour', ends_at + interval '1 hour', 'available' from public.bookings where id = $3`,
+    [agencyId, workerId, bookingId],
+  );
+  await become(ownerId);
+  const positionId = (await client.query(`select public.assign_worker_to_booking($1, $2) as id`, [bookingId, workerId])).rows[0].id;
+  await client.query("reset role");
+
+  const position = await client.query(`select pay_rate from public.shift_positions where id = $1`, [positionId]);
+  if (Number(position.rows[0].pay_rate) !== 14) {
+    throw new Error(`Expected the worker role rate of 14, got ${position.rows[0].pay_rate}`);
+  }
+
+  await client.query(
+    `update public.bookings set starts_at = now() - interval '2 hours', ends_at = now() + interval '6 hours' where id = $1`,
+    [bookingId],
+  );
+  await client.query(
+    `update public.venues set latitude = 51.507400, longitude = -0.127800 where id = $1`,
+    [venueId],
+  );
+  await expectRaise(
+    () => asUser(workerUserId, () => client.query(`select public.clock_shift($1, 'clock_in', 51.0, -0.1, true)`, [positionId])),
+    "outside the allowed area",
+  );
+  await become(workerUserId);
+  await client.query(`select public.clock_shift($1, 'clock_in', 51.507400, -0.127800, true)`, [positionId]);
+  await client.query("reset role");
+  await client.query(
+    `update public.attendance_records set clocked_in_at = now() - interval '8 hours' where shift_position_id = $1`,
+    [positionId],
+  );
+
+  await asUser(workerUserId, async () => {
+    const updated = await client.query(
+      `update public.attendance_records set clocked_in_at = now() - interval '12 hours' where shift_position_id = $1`,
+      [positionId],
+    );
+    if (updated.rowCount !== 0) throw new Error("Worker rewrote their clock-in time");
+  });
+
+  await become(workerUserId);
+  await client.query(`select public.clock_shift($1, 'clock_out', null, null, false)`, [positionId]);
+  await client.query("reset role");
+
+  const timesheet = (await client.query(
+    `select id, payable_minutes, break_minutes, pay_rate, status from public.timesheets where booking_id = $1`,
+    [bookingId],
+  )).rows[0];
+  const payable = Number(timesheet.payable_minutes);
+  const breakMinutes = Number(timesheet.break_minutes);
+  if (breakMinutes !== 30) throw new Error(`Break was not deducted, got ${breakMinutes}`);
+  if (payable < 449 || payable > 452) throw new Error(`Expected about 450 payable minutes, got ${payable}`);
+  if (Number(timesheet.pay_rate) !== 14) throw new Error(`Timesheet pay rate was ${timesheet.pay_rate}`);
+
+  const timesheetId = timesheet.id;
+  await expectRaise(
+    () => asUser(ownerId, () => client.query(`select public.review_timesheet($1, 'approve', null)`, [timesheetId])),
+    "Agency lock requires client approval first",
+  );
+  await asUser(ownerId, async () => {
+    const edited = await client.query(`update public.timesheets set payable_minutes = 9999 where id = $1`, [timesheetId]);
+    const removed = await client.query(`delete from public.audit_logs where agency_id = $1`, [agencyId]);
+    if (edited.rowCount !== 0 || removed.rowCount !== 0) throw new Error("Staff edited pay or deleted the audit log");
+  });
+
+  await become(clientUserId);
+  const clientStatus = (await client.query(`select public.review_timesheet($1, 'approve', null) as status`, [timesheetId])).rows[0].status;
+  await client.query("reset role");
+  if (clientStatus !== "client_approved") throw new Error(`Client approval returned ${clientStatus}`);
+
+  await expectRaise(
+    () => asUser(clientUserId, () => client.query(`select public.review_timesheet($1, 'dispute', 'too late')`, [timesheetId])),
+    "Clients can approve submitted hours or dispute them before approval",
+  );
+
+  await become(ownerId);
+  const locked = (await client.query(`select public.review_timesheet($1, 'approve', null) as status`, [timesheetId])).rows[0].status;
+  await client.query("reset role");
+  if (locked !== "admin_approved") throw new Error(`Agency lock returned ${locked}`);
+
+  await expectRaise(
+    () => asUser(clientUserId, () => client.query(`select public.review_timesheet($1, 'dispute', 'changed')`, [timesheetId])),
+    "This timesheet is locked",
+  );
+
+  const offerBookingId = (await client.query(
+    `insert into public.bookings (agency_id, client_id, venue_id, job_role_id, status, starts_at, ends_at, break_minutes, workers_required, pay_rate, charge_rate)
+     values ($1, $2, $3, $4, 'unfilled', now() + interval '5 days', now() + interval '5 days 8 hours', 30, 1, 12.50, 18.50) returning id`,
+    [agencyId, clientId, venueId, roleId],
+  )).rows[0].id;
+  await client.query(
+    `insert into public.availability (agency_id, worker_id, starts_at, ends_at, kind)
+     select $1, $2, starts_at - interval '1 hour', ends_at + interval '1 hour', 'available' from public.bookings where id = $3`,
+    [agencyId, workerId, offerBookingId],
+  );
+  await become(ownerId);
+  const offerId = (await client.query(`select public.offer_shift($1, $2, 4) as id`, [offerBookingId, workerId])).rows[0].id;
+  await client.query("reset role");
+  await become(workerUserId);
+  const declined = (await client.query(`select public.respond_to_shift_offer($1, 'decline') as status`, [offerId])).rows[0].status;
+  await client.query("reset role");
+  if (declined !== "declined") throw new Error(`Decline returned ${declined}`);
+  const offerRow = await client.query(`select status from public.shift_offers where id = $1`, [offerId]);
+  const positionStatus = await client.query(
+    `select status from public.shift_positions where booking_id = $1`,
+    [offerBookingId],
+  );
+  if (offerRow.rows[0].status !== "declined") throw new Error(`Offer status ${offerRow.rows[0].status}`);
+  if (positionStatus.rows[0].status !== "open") throw new Error(`Cascade left the position ${positionStatus.rows[0].status}`);
+
+  await become(ownerId);
+  const notices = (await client.query(`select public.list_operational_notices() as notices`)).rows[0].notices;
+  if (!Array.isArray(notices)) throw new Error("Operational notices were not a list");
+  const invoiceId = (await client.query(`select public.raise_client_invoice($1) as id`, [clientId])).rows[0].id;
+  const invoice = (await client.query(`select subtotal, vat_amount, total from public.invoices where id = $1`, [invoiceId])).rows[0];
+  const billed = (await client.query(`select payable_minutes from public.timesheets where id = $1`, [timesheetId])).rows[0];
+  const netPence = Math.round((Math.floor(Number(billed.payable_minutes)) * Math.round(18.5 * 100)) / 60);
+  const vatPence = Math.round((netPence * 2000) / 10000);
+  if (Math.round(Number(invoice.subtotal) * 100) !== netPence) throw new Error(`Invoice net ${invoice.subtotal} did not match ${netPence} pence`);
+  if (Math.round(Number(invoice.vat_amount) * 100) !== vatPence) throw new Error(`Invoice VAT ${invoice.vat_amount} did not match ${vatPence} pence`);
+  if (Math.round(Number(invoice.total) * 100) !== netPence + vatPence) throw new Error(`Invoice total ${invoice.total}`);
+  await client.query("reset role");
+  await expectRaise(
+    () => asUser(ownerId, () => client.query(`select public.raise_client_invoice($1)`, [clientId])),
+    "No locked timesheets are waiting to be invoiced",
+  );
+  await expectRaise(
+    () => asUser(clientUserId, () => client.query(`select public.raise_client_invoice($1)`, [clientId])),
+    "Finance access required",
+  );
+
+  const trial = (await client.query(
+    `select billing_status, trial_ends_at > now() + interval '13 days' as open, display_name from public.agencies where id = $1`,
+    [agencyId],
+  )).rows[0];
+  if (trial.billing_status !== "trialing" || !trial.open || trial.display_name !== "Harbour Hospitality") {
+    throw new Error(`Trial was not opened for the new agency (${trial.billing_status})`);
+  }
+
+  await client.query(
+    `insert into storage.objects (bucket_id, name) values ('avatars', $1)`,
+    [`${agencyId}/${workerUserId}/face.png`],
+  );
+  const ownAvatars = await asUser(workerUserId, () => client.query(`select name from storage.objects where bucket_id = 'avatars'`));
+  if (ownAvatars.rows.length !== 1) throw new Error(`Worker could not read their agency avatar (${ownAvatars.rows.length})`);
+  await expectRaise(
+    () => asUser(workerUserId, () => client.query(
+      `insert into storage.objects (bucket_id, name) values ('avatars', $1)`,
+      [`${agencyId}/${ownerId}/stolen.png`],
+    )),
+    "row-level security",
+  );
+
+  const financeUserId = (await client.query(
+    `insert into auth.users (email, raw_user_meta_data) values ('finance@example.com', '{"full_name":"Fran Finance"}') returning id`,
+  )).rows[0].id;
+  await client.query(
+    `insert into public.agency_memberships (agency_id, user_id, role, status) values ($1, $2, 'finance', 'active')`,
+    [agencyId, financeUserId],
+  );
+  await expectRaise(
+    () => asUser(financeUserId, () => client.query(
+      `insert into public.bookings (agency_id, client_id, venue_id, job_role_id, status, starts_at, ends_at, break_minutes, workers_required, pay_rate, charge_rate)
+       values ($1, $2, $3, $4, 'unfilled', now() + interval '9 days', now() + interval '9 days 8 hours', 30, 1, 12.50, 18.50)`,
+      [agencyId, clientId, venueId, roleId],
+    )),
+    "row-level security",
+  );
+
+  const otherOwnerId = (await client.query(
+    `insert into auth.users (email, raw_user_meta_data) values ('other-owner@example.com', '{"full_name":"Other Owner"}') returning id`,
+  )).rows[0].id;
+  await become(otherOwnerId);
+  const otherAgencyId = (await client.query(`select public.bootstrap_agency('Other Agency') as id`)).rows[0].id;
+  await client.query("reset role");
+  const otherWorkerUserId = (await client.query(
+    `insert into auth.users (email, raw_user_meta_data) values ('other-worker@example.com', '{"full_name":"Other Worker"}') returning id`,
+  )).rows[0].id;
+  const otherWorkerId = (await client.query(
+    `insert into public.workers (agency_id, display_name, employee_number, email, status) values ($1, 'Other Worker', 'SP-3001', 'other-worker@example.com', 'active') returning id`,
+    [otherAgencyId],
+  )).rows[0].id;
+  await client.query(
+    `insert into public.agency_memberships (agency_id, user_id, role, status, worker_id) values ($1, $2, 'worker', 'active', $3)`,
+    [otherAgencyId, otherWorkerUserId, otherWorkerId],
+  );
+  await expectRaise(
+    () => asUser(otherWorkerUserId, () => client.query(`select public.clock_shift($1, 'clock_in', 51.507400, -0.127800, true)`, [positionId])),
+    "Shift is not assigned to this worker",
+  );
+  const hiddenAvatars = await asUser(otherWorkerUserId, () => client.query(
+    `select name from storage.objects where bucket_id = 'avatars' and name like $1`,
+    [`${agencyId}/%`],
+  ));
+  if (hiddenAvatars.rows.length !== 0) throw new Error("Another agency could read avatars");
+
+  const adminUserId = (await client.query(
+    `insert into auth.users (email, raw_user_meta_data) values ('admin@example.com', '{"full_name":"Alex Admin"}') returning id`,
+  )).rows[0].id;
+  await client.query(
+    `insert into public.agency_memberships (agency_id, user_id, role, status) values ($1, $2, 'admin', 'active')`,
+    [agencyId, adminUserId],
+  );
+  const spareWorkerId = (await client.query(
+    `insert into public.workers (agency_id, display_name, employee_number, email, status)
+     values ($1, 'Spare Worker', 'SP-2002', 'spare@example.com', 'active') returning id`,
+    [agencyId],
+  )).rows[0].id;
+  await expectRaise(
+    () => asUser(workerUserId, () => client.query(`select public.anonymise_worker($1)`, [spareWorkerId])),
+    "Worker not found",
+  );
+  await expectRaise(
+    () => asUser(financeUserId, () => client.query(`select public.anonymise_worker($1)`, [spareWorkerId])),
+    "Worker not found",
+  );
+  await expectRaise(
+    () => asUser(otherOwnerId, () => client.query(`select public.anonymise_worker($1)`, [workerId])),
+    "Worker not found",
+  );
+  await expectRaise(
+    () => asUser(workerUserId, () => client.query(`select public.verify_worker_document($1, 'reject')`, [rtwId])),
+    "Document not found",
+  );
+  await expectRaise(
+    () => asUser(financeUserId, () => client.query(`select public.offer_shift($1, $2, 4)`, [offerBookingId, workerId])),
+    "scheduler access required",
+  );
+  await become(adminUserId);
+  await client.query(`select public.anonymise_worker($1)`, [spareWorkerId]);
+  await client.query("reset role");
+  const spare = (await client.query(`select email, status from public.workers where id = $1`, [spareWorkerId])).rows[0];
+  if (spare.email !== null || spare.status !== "inactive") throw new Error("Admin could not anonymise a worker in their agency");
+
+  await become(ownerId);
+  await client.query(`select public.anonymise_worker($1)`, [workerId]);
+  await client.query("reset role");
+  const forgotten = (await client.query(`select email, left_on, display_name, status from public.workers where id = $1`, [workerId])).rows[0];
+  if (forgotten.email !== null || !forgotten.left_on || !String(forgotten.display_name).startsWith("Former worker")) {
+    throw new Error(`Worker was not anonymised (${forgotten.display_name})`);
+  }
+  const kept = await client.query(`select count(*)::int as n from public.worker_documents where id = $1`, [rtwId]);
+  if (kept.rows[0].n !== 1) throw new Error("Right-to-work evidence was removed during anonymisation");
+  await expectRaise(
+    () => client.query(`delete from public.worker_documents where id = $1`, [rtwId]),
+    "Right-to-work evidence is kept for employment plus two years",
+  );
+  await client.query(
+    `update public.workers set left_on = ((now() at time zone 'Europe/London')::date - interval '3 years')::date where id = $1`,
+    [workerId],
+  );
+  await client.query(`delete from public.worker_documents where id = $1`, [rtwId]);
+
+  await expectRaise(
+    () => asUser(ownerId, () => client.query(`select public.run_scheduled_maintenance()`)),
+    "permission denied",
+  );
+  await expectRaise(
+    () => asUser(ownerId, () => client.query(
+      `select public.apply_subscription_state('cus_test', 'sub_test', 'active', 'growth', now() + interval '30 days', null)`,
+    )),
+    "permission denied",
+  );
+  await client.query("reset role");
+  await client.query("set role service_role");
+  const maintenance = (await client.query(`select public.run_scheduled_maintenance() as result`)).rows[0].result;
+  await client.query("reset role");
+  if (!maintenance || !Array.isArray(maintenance.notices)) throw new Error("Scheduled maintenance did not return notices");
+
+  await expectRaise(
+    () => asUser(ownerId, () => client.query(`select public.attach_stripe_customer($1, 'cus_harbour')`, [agencyId])),
+    "permission denied",
+  );
+  await expectRaise(
+    () => asUser(ownerId, () => client.query(`select public.billing_customer_id($1)`, [agencyId])),
+    "permission denied",
+  );
+  await expectRaise(
+    () => asUser(workerUserId, () => client.query(`select public.expire_and_cascade_offers()`)),
+    "permission denied",
+  );
+  await expectRaise(
+    () => asUser(ownerId, () => client.query(`select public.expire_and_cascade_offers()`)),
+    "permission denied",
+  );
+
+  const signedIn = [
+    "public.accept_my_invites()",
+    "public.anonymise_worker(bigint)",
+    "public.assign_worker_to_booking(bigint,bigint)",
+    "public.bootstrap_agency(text)",
+    "public.clock_shift(bigint,text,numeric,numeric,boolean)",
+    "public.get_client_bookings()",
+    "public.get_my_shift_offers()",
+    "public.get_shift_workspace()",
+    "public.list_operational_notices()",
+    "public.offer_shift(bigint,bigint,integer)",
+    "public.raise_client_invoice(bigint)",
+    "public.respond_to_shift_offer(bigint,text)",
+    "public.review_timesheet(bigint,text,text)",
+    "public.verify_worker_document(bigint,text)",
+  ];
+  const serviceOnly = [
+    "public.expire_and_cascade_offers()",
+    "public.attach_stripe_customer(bigint,text)",
+    "public.billing_customer_id(bigint)",
+    "public.run_scheduled_maintenance()",
+    "public.apply_subscription_state(text,text,text,text,timestamptz,text)",
+  ];
+  for (const signature of signedIn) {
+    const granted = (await client.query(`select has_function_privilege('authenticated', $1, 'execute') as ok`, [signature])).rows[0].ok;
+    const anon = (await client.query(`select has_function_privilege('anon', $1, 'execute') as ok`, [signature])).rows[0].ok;
+    if (!granted) throw new Error(`Signed-in users cannot call ${signature}`);
+    if (anon) throw new Error(`anon can call ${signature}`);
+  }
+  for (const signature of serviceOnly) {
+    const granted = (await client.query(`select has_function_privilege('authenticated', $1, 'execute') as ok`, [signature])).rows[0].ok;
+    const anon = (await client.query(`select has_function_privilege('anon', $1, 'execute') as ok`, [signature])).rows[0].ok;
+    const service = (await client.query(`select has_function_privilege('service_role', $1, 'execute') as ok`, [signature])).rows[0].ok;
+    if (granted || anon || !service) throw new Error(`${signature} is not limited to the service role`);
+  }
+
+  await client.query("select set_config('request.jwt.claim.sub', '', false)");
+  await client.query("set role service_role");
+  await client.query(`select public.attach_stripe_customer($1, 'cus_harbour')`, [agencyId]);
+  const customer = (await client.query(`select public.billing_customer_id($1) as id`, [agencyId])).rows[0].id;
+  await expectRaise(
+    () => client.query(`select public.expire_and_cascade_offers()`),
+    "Active account required",
+  );
+  await client.query("reset role");
+  if (customer !== "cus_harbour") throw new Error(`Billing customer was ${customer}`);
+  await client.query(
+    `select public.apply_subscription_state('cus_harbour', 'sub_harbour', 'active', 'growth', now() + interval '30 days', null)`,
+  );
+  const paid = (await client.query(`select billing_status, billing_plan from public.agencies where id = $1`, [agencyId])).rows[0];
+  if (paid.billing_status !== "active" || paid.billing_plan !== "growth") throw new Error(`Subscription did not sync (${paid.billing_status})`);
+  await client.query(`select public.apply_subscription_state('cus_harbour', 'sub_harbour', 'canceled', 'growth', null, null)`);
+  await expectRaise(
+    () => asUser(ownerId, () => client.query(
+      `insert into public.bookings (agency_id, client_id, venue_id, job_role_id, status, starts_at, ends_at, break_minutes, workers_required, pay_rate, charge_rate)
+       values ($1, $2, $3, $4, 'unfilled', now() + interval '12 days', now() + interval '12 days 8 hours', 30, 1, 12.50, 18.50)`,
+      [agencyId, clientId, venueId, roleId],
+    )),
+    "read-only",
+  );
+
+  console.log("RLS and payroll rules passed");
+}
+
+main()
+  .catch((error) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    await client.end().catch(() => {});
+  });

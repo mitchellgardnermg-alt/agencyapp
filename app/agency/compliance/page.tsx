@@ -1,0 +1,34 @@
+import Link from "next/link";
+import { londonToday } from "@/lib/dates";
+import { documentExpiryState } from "@/lib/domain/assignment";
+import { labelStatus } from "@/lib/format";
+import { one } from "@/lib/rows";
+import { requireRole, STAFF_ROLES } from "@/lib/session";
+
+export default async function CompliancePage() {
+  const session = await requireRole(STAFF_ROLES);
+  const today = londonToday();
+  const { data: documents } = await session.supabase.from("worker_documents").select("id, document_type, status, expires_on, checked_on, worker_id, workers(display_name)").eq("agency_id", session.membership.agency_id).order("expires_on", { ascending: true, nullsFirst: false });
+  return (
+    <>
+      <div className="intro"><div><h2>Compliance</h2><p>Assignment stays blocked until right to work has evidence and a check date, and Level 2 food hygiene is verified and in date on the shift day.</p></div></div>
+      <div className="card">
+        {(documents ?? []).length === 0 && <p>No documents have been submitted yet.</p>}
+        {(documents ?? []).map((document) => {
+          const expiry = documentExpiryState(document.expires_on, today);
+          return (
+            <div className="doc" key={document.id}>
+              <div className="grow">
+                <b><Link href={`/agency/people/${document.worker_id}`}>{one(document.workers)?.display_name ?? "Worker"}</Link></b>
+                <span>{document.document_type === "food_hygiene_l2" ? "Food hygiene Level 2" : "Right to work"} · {labelStatus(document.status)}{document.expires_on ? ` · expires ${document.expires_on}` : ""}</span>
+              </div>
+              {document.status === "pending" && <span className="pill amber">Needs review</span>}
+              {expiry === "expired" && <span className="pill red">Expired</span>}
+              {expiry === "soon" && <span className="pill amber">Due soon</span>}
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}

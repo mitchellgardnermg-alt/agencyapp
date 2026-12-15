@@ -1,0 +1,27 @@
+import Link from "next/link";
+import { formatWhen, labelStatus } from "@/lib/format";
+import { requireRole } from "@/lib/session";
+import { clientBookingSchema } from "@/lib/workspace";
+import { z } from "zod";
+
+export default async function ClientHome() {
+  const session = await requireRole(["client"]);
+  const { data, error } = await session.supabase.rpc("get_client_bookings");
+  const bookings = z.array(clientBookingSchema).safeParse(data ?? []);
+  const upcoming = (bookings.success ? bookings.data : []).filter((booking) => new Date(booking.startsAt) >= new Date()).slice(0, 5);
+  return (
+    <>
+      {error && <p className="form-error">{error.message}</p>}
+      <div className="intro"><div><h2>Your cover</h2><p>Bookings placed by the agency, and the people assigned to them.</p></div><Link className="secondary" href="/client/timesheets">Approve hours</Link></div>
+      <div className="card">
+        {upcoming.length === 0 && <p>No upcoming bookings.</p>}
+        {upcoming.map((booking) => (
+          <div className="clientrow" key={booking.id}>
+            <div className="grow"><b>{booking.role} × {booking.needed}</b><span>{booking.venue} · {formatWhen(booking.startsAt)} · {booking.workers.join(", ") || "Unfilled"}</span></div>
+            <span className="pill">{labelStatus(booking.status)} · {booking.filled}/{booking.needed}</span>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
