@@ -13,6 +13,7 @@ nav a.active { background: #ecf2ff; color: #2258c7; font-weight: 750; }
 .card.form, form.card.form { margin-bottom: 16px; }
 label.matchrow { width: auto; margin: 8px 0; }
 label.matchrow input { width: auto; height: auto; }
+.form select { height: 42px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; font: inherit; background: #fff; }
 .approve-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .approve-actions input { height: 38px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; }
 .intro a.primary, .intro a.secondary, .cardhead a { text-decoration: none; }
@@ -20,7 +21,7 @@ label.matchrow input { width: auto; height: auto; }
 .bottomnav a.active { color: var(--blue); font-weight: 750; }
 .bottomnav a svg { width: 18px; height: 18px; }
 @media (max-width: 760px) {
-  .with-tabbar .bottomnav { bottom: 0; height: 68px; }
+  .with-tabbar .bottomnav { bottom: 0; height: 68px; justify-content: flex-start; overflow-x: auto; gap: 2px; padding: 0 6px; }
   .with-tabbar .content { padding-bottom: 96px; }
   .clock { min-height: 52px; }
 }

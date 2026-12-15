@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { Building2, CalendarDays, CircleDollarSign, FileCheck2, LayoutDashboard, Menu, ShieldCheck, UserRound, Users, WalletCards, X } from "lucide-react";
+import { Building2, CalendarClock, CalendarDays, CircleDollarSign, FileCheck2, Inbox, LayoutDashboard, Menu, ShieldCheck, UserRound, Users, WalletCards, X } from "lucide-react";
 import { signOut } from "@/app/auth/login/actions";
 
 type Portal = "agency" | "employee" | "client";
@@ -20,7 +20,9 @@ const NAV: Record<Portal, { href: string; label: string; icon: typeof LayoutDash
   ],
   employee: [
     { href: "/employee/dashboard", label: "Home", icon: LayoutDashboard },
+    { href: "/employee/offers", label: "Offers", icon: Inbox },
     { href: "/employee/schedule", label: "Schedule", icon: CalendarDays },
+    { href: "/employee/availability", label: "Availability", icon: CalendarClock },
     { href: "/employee/earnings", label: "Earnings", icon: CircleDollarSign },
     { href: "/employee/profile", label: "Profile", icon: UserRound },
   ],

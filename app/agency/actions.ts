@@ -29,6 +29,8 @@ const clientSchema = z.object({
   line1: z.string().trim().min(2).max(160),
   city: z.string().trim().min(2).max(80),
   postcode: z.string().trim().min(3).max(12),
+  latitude: z.string().trim().optional().default(""),
+  longitude: z.string().trim().optional().default(""),
 });
 
 const bookingSchema = z.object({
@@ -121,11 +123,19 @@ export async function createClientAccount(formData: FormData) {
     status: "active",
   }).select("id").single();
   if (error || !client) fail("/agency/clients", error?.message ?? "Client could not be saved");
+  const latitude = input.latitude ? Number(input.latitude) : null;
+  const longitude = input.longitude ? Number(input.longitude) : null;
+  if ((latitude == null) !== (longitude == null)) fail("/agency/clients", "Enter both a latitude and a longitude for the venue pin");
+  if (latitude != null && longitude != null && (Number.isNaN(latitude) || Number.isNaN(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180)) {
+    fail("/agency/clients", "Enter both a latitude and a longitude for the venue pin");
+  }
   const { error: venueError } = await session.supabase.from("venues").insert({
     agency_id: session.membership.agency_id,
     client_id: client.id,
     name: input.venue,
     address: { line1: input.line1, city: input.city, postcode: input.postcode },
+    latitude,
+    longitude,
   });
   if (venueError) fail("/agency/clients", venueError.message);
   const { error: inviteError } = await session.supabase.from("invites").insert({
@@ -188,6 +198,32 @@ export async function createBooking(formData: FormData) {
   if (error || !data) fail("/agency/bookings", error?.message ?? "Booking could not be created");
   revalidatePath("/agency/bookings");
   redirect(`/agency/bookings/${data.id}?notice=Booking created`);
+}
+
+export async function offerWorker(formData: FormData) {
+  const session = await requireRole(SCHEDULER_ROLES);
+  const bookingId = Number(formData.get("bookingId"));
+  const workerId = Number(formData.get("workerId"));
+  const hours = Number(formData.get("hours") || 4);
+  if (!bookingId || !workerId) fail(`/agency/bookings/${bookingId || ""}`, "Choose an eligible worker");
+  const { error } = await session.supabase.rpc("offer_shift", { p_booking_id: bookingId, p_worker_id: workerId, p_hours: hours });
+  if (error) fail(`/agency/bookings/${bookingId}`, error.message);
+  revalidatePath(`/agency/bookings/${bookingId}`);
+  redirect(`/agency/bookings/${bookingId}?notice=Offer sent`);
+}
+
+export async function updateVenuePin(formData: FormData) {
+  const session = await requireRole(SCHEDULER_ROLES);
+  const venueId = Number(formData.get("venueId"));
+  const latitude = Number(formData.get("latitude"));
+  const longitude = Number(formData.get("longitude"));
+  if (!venueId || Number.isNaN(latitude) || Number.isNaN(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
+    fail("/agency/clients", "Enter a latitude and longitude for the venue");
+  }
+  const { error } = await session.supabase.from("venues").update({ latitude, longitude }).eq("id", venueId).eq("agency_id", session.membership.agency_id);
+  if (error) fail("/agency/clients", error.message);
+  revalidatePath("/agency/clients");
+  redirect("/agency/clients?notice=Venue pin saved. Workers must clock in within 200 metres.");
 }
 
 export async function assignWorker(formData: FormData) {

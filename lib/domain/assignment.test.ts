@@ -32,7 +32,7 @@ const base = {
   workerStatus: "active",
   qualified: true,
   hasConflict: false,
-  isAvailable: true,
+  availability: "covered" as const,
   shiftDate,
 };
 
@@ -70,8 +70,11 @@ describe("assignment compliance", () => {
     expect(assignmentDecision({ ...base, documents: readyDocs(), hasConflict: true }).reason).toContain("overlapping");
   });
 
-  it("warns when availability does not cover the shift", () => {
-    expect(assignmentDecision({ ...base, documents: readyDocs(), isAvailable: false }).eligibility).toBe("warning");
+  it("blocks a shift that is not covered or is marked unavailable", () => {
+    expect(assignmentDecision({ ...base, documents: readyDocs(), availability: "missing" }).reason).toBe(
+      "No matching availability has been submitted",
+    );
+    expect(assignmentDecision({ ...base, documents: readyDocs(), availability: "blocked" }).eligibility).toBe("ineligible");
   });
 });
 

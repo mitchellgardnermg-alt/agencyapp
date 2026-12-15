@@ -12,15 +12,17 @@ export const WORKER_INACTIVE = "Worker account is not active";
 export const ROLE_REQUIRED = "Worker is not qualified for this job role";
 export const SHIFT_CONFLICT = "Worker has an overlapping assigned shift";
 export const AVAILABILITY_WARNING = "No matching availability has been submitted";
+export const WORKER_UNAVAILABLE = "Worker is unavailable for this shift";
 export const ASSIGNMENT_READY = "Qualified, compliant and available";
 
 export type Eligibility = "eligible" | "warning" | "ineligible";
+export type Availability = "covered" | "missing" | "blocked";
 
 export function assignmentDecision(input: {
   workerStatus: string;
   qualified: boolean;
   hasConflict: boolean;
-  isAvailable: boolean;
+  availability: Availability;
   documents: ComplianceDocument[];
   shiftDate: string;
 }): { eligibility: Eligibility; reason: string } {
@@ -33,7 +35,8 @@ export function assignmentDecision(input: {
   }
   if (!input.qualified) return { eligibility: "ineligible", reason: ROLE_REQUIRED };
   if (input.hasConflict) return { eligibility: "ineligible", reason: SHIFT_CONFLICT };
-  if (!input.isAvailable) return { eligibility: "warning", reason: AVAILABILITY_WARNING };
+  if (input.availability === "blocked") return { eligibility: "ineligible", reason: WORKER_UNAVAILABLE };
+  if (input.availability === "missing") return { eligibility: "ineligible", reason: AVAILABILITY_WARNING };
   return { eligibility: "eligible", reason: ASSIGNMENT_READY };
 }
 

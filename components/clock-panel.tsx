@@ -22,12 +22,14 @@ export function ClockPanel({ shift }: { shift: ClockShift | null }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
+  const [failed, setFailed] = useState(false);
   const clocked = shift?.attendanceStatus === "clocked_in";
 
   async function clock() {
     if (!shift) return;
     setPending(true);
     setMessage("");
+    setFailed(false);
     let latitude: number | undefined;
     let longitude: number | undefined;
     let locationConsent = false;
@@ -57,6 +59,7 @@ export function ClockPanel({ shift }: { shift: ClockShift | null }) {
     const body = (await response.json().catch(() => ({}))) as { error?: string };
     setPending(false);
     if (!response.ok) {
+      setFailed(true);
       setMessage(body.error || "Clock action failed");
       return;
     }
@@ -82,11 +85,12 @@ export function ClockPanel({ shift }: { shift: ClockShift | null }) {
         <span>{shift.address?.line1 || "Address on the booking"}</span>
         <span>{shift.uniform || "Follow the venue instructions"}</span>
         <span>£{Number(shift.payRate).toFixed(2)} per hour</span>
+        <span>Clock-in uses your location and must be within 200 metres of the venue pin.</span>
       </div>
       <button className={clocked ? "clock out" : "clock"} type="button" disabled={pending} onClick={clock}>
         <Clock3 />{pending ? "Saving…" : clocked ? "Clock out" : "Clock in"}
       </button>
-      {message && <p className="form-notice">{message}</p>}
+      {message && <p className={failed ? "form-error" : "form-notice"}>{message}</p>}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { assignWorker } from "@/app/agency/actions";
+import { assignWorker, offerWorker } from "@/app/agency/actions";
 import { Flash } from "@/components/flash";
 import { formatPounds, formatWhen, labelStatus } from "@/lib/format";
 import { one } from "@/lib/rows";
@@ -47,7 +47,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
         <form action={assignWorker} className="card">
           <input type="hidden" name="bookingId" value={booking.id} />
           <h3>Assign a worker</h3>
-          <p>Right to work and in-date Level 2 food hygiene are required. Ineligible people stay visible so you can see why.</p>
+          <p>Right to work, in-date food hygiene and a covering availability window are required. An offer expires after four hours, then the next eligible person is offered the shift.</p>
           {(candidates ?? []).length === 0 && <p>No workers have been added yet.</p>}
           {(candidates ?? []).map((candidate: { worker_id: number; display_name: string; eligibility_status: string; eligibility_reason: string }) => (
             <label className="matchrow" key={candidate.worker_id}>
@@ -59,7 +59,11 @@ export default async function BookingDetailPage({ params, searchParams }: { para
               <span className={`pill ${candidate.eligibility_status === "eligible" ? "teal" : candidate.eligibility_status === "warning" ? "amber" : "red"}`}>{candidate.eligibility_status}</span>
             </label>
           ))}
-          <div className="modalfoot"><button className="primary" type="submit">Confirm assignment</button></div>
+          <input type="hidden" name="hours" value="4" />
+          <div className="modalfoot">
+            <button className="secondary" formAction={offerWorker} type="submit">Send 4-hour offer</button>
+            <button className="primary" formAction={assignWorker} type="submit">Assign now</button>
+          </div>
         </form>
       )}
     </>

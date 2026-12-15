@@ -146,6 +146,15 @@ async function main() {
   await become(ownerId);
   await client.query(`select public.verify_worker_document($1, 'approve')`, [rtwId]);
   await client.query(`select public.verify_worker_document($1, 'approve')`, [hygieneId]);
+  await expectRaise(
+    () => asUser(ownerId, () => client.query(`select public.assign_worker_to_booking($1, $2)`, [bookingId, workerId])),
+    "No matching availability has been submitted",
+  );
+  await client.query(
+    `insert into public.availability (agency_id, worker_id, starts_at, ends_at, kind)
+     select $1, $2, starts_at - interval '1 hour', ends_at + interval '1 hour', 'available' from public.bookings where id = $3`,
+    [agencyId, workerId, bookingId],
+  );
   const positionId = (await client.query(`select public.assign_worker_to_booking($1, $2) as id`, [bookingId, workerId])).rows[0].id;
   await client.query("reset role");
 
@@ -158,8 +167,16 @@ async function main() {
     `update public.bookings set starts_at = now() - interval '2 hours', ends_at = now() + interval '6 hours' where id = $1`,
     [bookingId],
   );
+  await client.query(
+    `update public.venues set latitude = 51.507400, longitude = -0.127800 where id = $1`,
+    [venueId],
+  );
+  await expectRaise(
+    () => asUser(workerUserId, () => client.query(`select public.clock_shift($1, 'clock_in', 51.0, -0.1, true)`, [positionId])),
+    "outside the allowed area",
+  );
   await become(workerUserId);
-  await client.query(`select public.clock_shift($1, 'clock_in', null, null, false)`, [positionId]);
+  await client.query(`select public.clock_shift($1, 'clock_in', 51.507400, -0.127800, true)`, [positionId]);
   await client.query("reset role");
   await client.query(
     `update public.attendance_records set clocked_in_at = now() - interval '8 hours' where shift_position_id = $1`,
@@ -218,6 +235,31 @@ async function main() {
     () => asUser(clientUserId, () => client.query(`select public.review_timesheet($1, 'dispute', 'changed')`, [timesheetId])),
     "This timesheet is locked",
   );
+
+  const offerBookingId = (await client.query(
+    `insert into public.bookings (agency_id, client_id, venue_id, job_role_id, status, starts_at, ends_at, break_minutes, workers_required, pay_rate, charge_rate)
+     values ($1, $2, $3, $4, 'unfilled', now() + interval '5 days', now() + interval '5 days 8 hours', 30, 1, 12.50, 18.50) returning id`,
+    [agencyId, clientId, venueId, roleId],
+  )).rows[0].id;
+  await client.query(
+    `insert into public.availability (agency_id, worker_id, starts_at, ends_at, kind)
+     select $1, $2, starts_at - interval '1 hour', ends_at + interval '1 hour', 'available' from public.bookings where id = $3`,
+    [agencyId, workerId, offerBookingId],
+  );
+  await become(ownerId);
+  const offerId = (await client.query(`select public.offer_shift($1, $2, 4) as id`, [offerBookingId, workerId])).rows[0].id;
+  await client.query("reset role");
+  await become(workerUserId);
+  const declined = (await client.query(`select public.respond_to_shift_offer($1, 'decline') as status`, [offerId])).rows[0].status;
+  await client.query("reset role");
+  if (declined !== "declined") throw new Error(`Decline returned ${declined}`);
+  const offerRow = await client.query(`select status from public.shift_offers where id = $1`, [offerId]);
+  const positionStatus = await client.query(
+    `select status from public.shift_positions where booking_id = $1`,
+    [offerBookingId],
+  );
+  if (offerRow.rows[0].status !== "declined") throw new Error(`Offer status ${offerRow.rows[0].status}`);
+  if (positionStatus.rows[0].status !== "open") throw new Error(`Cascade left the position ${positionStatus.rows[0].status}`);
 
   console.log("RLS and payroll rules passed");
 }
