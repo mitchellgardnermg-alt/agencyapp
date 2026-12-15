@@ -27,8 +27,15 @@ export async function POST(request:Request){
   const body:any=await request.json();
   if(body.type==="worker"){
     const employeeNumber=body.employeeNumber||`SP-${Date.now().toString().slice(-6)}`;
-    const {data,error}=await supabase.from("workers").insert({agency_id:membership.agency_id,display_name:String(body.name||"").trim(),employee_number:employeeNumber,status:"onboarding",right_to_work_status:"pending",reliability_score:100,preferred_locations:body.location?[body.location]:[]}).select("id,display_name").single();
-    return error?NextResponse.json({error:error.message},{status:400}):NextResponse.json({ok:true,item:data});
+    const verified=body.rightToWorkVerified===true;
+    const {data,error}=await supabase.from("workers").insert({agency_id:membership.agency_id,display_name:String(body.name||"").trim(),employee_number:employeeNumber,status:verified?"active":"onboarding",right_to_work_status:verified?"verified":"pending",reliability_score:100,preferred_locations:body.location?[body.location]:[]}).select("id,display_name").single();
+    if(error)return NextResponse.json({error:error.message},{status:400});
+    const {data:role}=await supabase.from("job_roles").select("id").eq("agency_id",membership.agency_id).eq("name",body.roleName||"Kitchen Porter").maybeSingle();
+    if(role){
+      const {error:roleError}=await supabase.from("worker_roles").insert({agency_id:membership.agency_id,worker_id:data.id,job_role_id:role.id,pay_rate:Number(body.payRate||12.5)});
+      if(roleError)return NextResponse.json({error:`Employee created, but role assignment failed: ${roleError.message}`},{status:400});
+    }
+    return NextResponse.json({ok:true,item:data,assignmentReady:Boolean(verified&&role)});
   }
   if(body.type==="client"){
     const {data,error}=await supabase.from("clients").insert({agency_id:membership.agency_id,company_name:String(body.name||"").trim(),main_contact_name:body.contact||null,email:body.email||null,phone:body.phone||null,status:"active"}).select("id,company_name").single();
