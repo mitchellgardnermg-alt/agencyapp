@@ -1,0 +1,301 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { shiftInterval } from "@/lib/dates";
+import { ADMIN_ROLES, requireRole, SCHEDULER_ROLES } from "@/lib/session";
+import { sendMagicLink } from "@/lib/site";
+
+function fail(path: string, message: string): never {
+  redirect(`${path}?error=${encodeURIComponent(message)}`);
+}
+
+const workerSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  email: z.string().trim().email(),
+  phone: z.string().trim().max(30).optional().default(""),
+  roleId: z.coerce.number().int().positive(),
+  payRate: z.coerce.number().min(0).max(500),
+  location: z.string().trim().max(80).optional().default(""),
+});
+
+const clientSchema = z.object({
+  company: z.string().trim().min(2).max(160),
+  contact: z.string().trim().max(120).optional().default(""),
+  email: z.string().trim().email(),
+  phone: z.string().trim().max(30).optional().default(""),
+  venue: z.string().trim().min(2).max(160),
+  line1: z.string().trim().min(2).max(160),
+  city: z.string().trim().min(2).max(80),
+  postcode: z.string().trim().min(3).max(12),
+});
+
+const bookingSchema = z.object({
+  clientId: z.coerce.number().int().positive(),
+  venueId: z.coerce.number().int().positive(),
+  roleId: z.coerce.number().int().positive(),
+  needed: z.coerce.number().int().min(1).max(50),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  start: z.string().regex(/^\d{2}:\d{2}$/),
+  end: z.string().regex(/^\d{2}:\d{2}$/),
+  breakMinutes: z.coerce.number().int().min(0).max(180),
+  payRate: z.coerce.number().min(0).max(500),
+  chargeRate: z.coerce.number().min(0).max(1000),
+  instructions: z.string().trim().max(1000).optional().default(""),
+});
+
+const shareCode = z.string().trim().transform((value) => value.replace(/\s+/g, "").toUpperCase()).refine((value) => value === "" || /^[A-Z0-9]{6,12}$/.test(value), "Enter a share code of 6 to 12 letters and numbers");
+
+export async function createWorker(formData: FormData) {
+  const session = await requireRole(ADMIN_ROLES);
+  const parsed = workerSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) fail("/agency/people", parsed.error.issues[0]?.message ?? "Check the worker details");
+  const input = parsed.data;
+  const { data: role } = await session.supabase.from("job_roles").select("id").eq("id", input.roleId).eq("agency_id", session.membership.agency_id).maybeSingle();
+  if (!role) fail("/agency/people", "Choose a role from this agency");
+  const employeeNumber = `SP-${Math.floor(100000 + Math.random() * 900000)}`;
+  const { data: worker, error } = await session.supabase.from("workers").insert({
+    agency_id: session.membership.agency_id,
+    display_name: input.name,
+    employee_number: employeeNumber,
+    email: input.email,
+    phone: input.phone || null,
+    status: "active",
+    preferred_locations: input.location ? [input.location] : [],
+    right_to_work_status: "pending",
+  }).select("id").single();
+  if (error || !worker) fail("/agency/people", error?.message ?? "Worker could not be saved");
+  const { error: roleError } = await session.supabase.from("worker_roles").insert({
+    agency_id: session.membership.agency_id,
+    worker_id: worker.id,
+    job_role_id: input.roleId,
+    pay_rate: input.payRate,
+  });
+  if (roleError) fail(`/agency/people/${worker.id}`, roleError.message);
+  const { error: inviteError } = await session.supabase.from("invites").insert({
+    agency_id: session.membership.agency_id,
+    email: input.email,
+    role: "worker",
+    worker_id: worker.id,
+    invited_by: session.user.id,
+    status: "pending",
+  });
+  if (inviteError) fail(`/agency/people/${worker.id}`, inviteError.message);
+  const mailError = await sendMagicLink(input.email, "/employee/dashboard");
+  revalidatePath("/agency/people");
+  if (mailError) fail(`/agency/people/${worker.id}`, `Worker saved. The sign-in email was not sent: ${mailError}`);
+  redirect(`/agency/people/${worker.id}?notice=Worker added and a sign-in link was emailed`);
+}
+
+export async function resendWorkerLink(formData: FormData) {
+  const session = await requireRole(ADMIN_ROLES);
+  const workerId = Number(formData.get("workerId"));
+  const { data: worker } = await session.supabase.from("workers").select("id, email").eq("id", workerId).eq("agency_id", session.membership.agency_id).maybeSingle();
+  if (!worker?.email) fail("/agency/people", "This worker has no email address");
+  const { error: inviteError } = await session.supabase.from("invites").insert({
+    agency_id: session.membership.agency_id,
+    email: worker.email,
+    role: "worker",
+    worker_id: worker.id,
+    invited_by: session.user.id,
+    status: "pending",
+  });
+  if (inviteError && inviteError.code !== "23505") fail(`/agency/people/${worker.id}`, inviteError.message);
+  const mailError = await sendMagicLink(worker.email, "/employee/dashboard");
+  if (mailError) fail(`/agency/people/${worker.id}`, mailError);
+  redirect(`/agency/people/${worker.id}?notice=Sign-in link sent`);
+}
+
+export async function createClientAccount(formData: FormData) {
+  const session = await requireRole(ADMIN_ROLES);
+  const parsed = clientSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) fail("/agency/clients", parsed.error.issues[0]?.message ?? "Check the client details");
+  const input = parsed.data;
+  const { data: client, error } = await session.supabase.from("clients").insert({
+    agency_id: session.membership.agency_id,
+    company_name: input.company,
+    main_contact_name: input.contact || null,
+    email: input.email,
+    phone: input.phone || null,
+    status: "active",
+  }).select("id").single();
+  if (error || !client) fail("/agency/clients", error?.message ?? "Client could not be saved");
+  const { error: venueError } = await session.supabase.from("venues").insert({
+    agency_id: session.membership.agency_id,
+    client_id: client.id,
+    name: input.venue,
+    address: { line1: input.line1, city: input.city, postcode: input.postcode },
+  });
+  if (venueError) fail("/agency/clients", venueError.message);
+  const { error: inviteError } = await session.supabase.from("invites").insert({
+    agency_id: session.membership.agency_id,
+    email: input.email,
+    role: "client",
+    client_id: client.id,
+    invited_by: session.user.id,
+    status: "pending",
+  });
+  if (inviteError) fail("/agency/clients", inviteError.message);
+  const mailError = await sendMagicLink(input.email, "/client/dashboard");
+  revalidatePath("/agency/clients");
+  if (mailError) redirect(`/agency/clients?error=${encodeURIComponent(`Client saved. The sign-in email was not sent: ${mailError}`)}`);
+  redirect("/agency/clients?notice=Client, venue and sign-in link saved");
+}
+
+export async function createRole(formData: FormData) {
+  const session = await requireRole(ADMIN_ROLES);
+  const name = String(formData.get("name") ?? "").trim();
+  if (name.length < 2) fail("/agency/settings", "Enter a role name");
+  const { error } = await session.supabase.from("job_roles").insert({
+    agency_id: session.membership.agency_id,
+    name,
+    description: String(formData.get("description") ?? "").trim() || null,
+  });
+  if (error) fail("/agency/settings", error.message);
+  revalidatePath("/agency/settings");
+  redirect("/agency/settings?notice=Role added");
+}
+
+export async function createBooking(formData: FormData) {
+  const session = await requireRole(SCHEDULER_ROLES);
+  const parsed = bookingSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) fail("/agency/bookings", parsed.error.issues[0]?.message ?? "Check the booking");
+  const input = parsed.data;
+  const interval = shiftInterval(input.date, input.start, input.end);
+  if (!interval.ok) fail("/agency/bookings", interval.error);
+  const [{ data: client }, { data: venue }, { data: role }] = await Promise.all([
+    session.supabase.from("clients").select("id").eq("id", input.clientId).eq("agency_id", session.membership.agency_id).maybeSingle(),
+    session.supabase.from("venues").select("id, client_id").eq("id", input.venueId).eq("agency_id", session.membership.agency_id).maybeSingle(),
+    session.supabase.from("job_roles").select("id").eq("id", input.roleId).eq("agency_id", session.membership.agency_id).maybeSingle(),
+  ]);
+  if (!client || !venue || venue.client_id !== client.id || !role) fail("/agency/bookings", "Client, venue and role must belong to this agency");
+  const { data, error } = await session.supabase.from("bookings").insert({
+    agency_id: session.membership.agency_id,
+    client_id: client.id,
+    venue_id: venue.id,
+    job_role_id: role.id,
+    status: "unfilled",
+    starts_at: interval.startsAt.toISOString(),
+    ends_at: interval.endsAt.toISOString(),
+    break_minutes: input.breakMinutes,
+    workers_required: input.needed,
+    pay_rate: input.payRate,
+    charge_rate: input.chargeRate,
+    uniform_requirements: input.instructions || null,
+    description: "Created in ShiftPilot",
+  }).select("id").single();
+  if (error || !data) fail("/agency/bookings", error?.message ?? "Booking could not be created");
+  revalidatePath("/agency/bookings");
+  redirect(`/agency/bookings/${data.id}?notice=Booking created`);
+}
+
+export async function assignWorker(formData: FormData) {
+  const session = await requireRole(SCHEDULER_ROLES);
+  const bookingId = Number(formData.get("bookingId"));
+  const workerId = Number(formData.get("workerId"));
+  if (!bookingId || !workerId) fail(`/agency/bookings/${bookingId || ""}`, "Choose an eligible worker");
+  const { error } = await session.supabase.rpc("assign_worker_to_booking", { p_booking_id: bookingId, p_worker_id: workerId });
+  if (error) fail(`/agency/bookings/${bookingId}`, error.message);
+  revalidatePath(`/agency/bookings/${bookingId}`);
+  redirect(`/agency/bookings/${bookingId}?notice=Worker assigned`);
+}
+
+const documentSchema = z.object({
+  workerId: z.coerce.number().int().positive(),
+  documentType: z.enum(["right_to_work", "food_hygiene_l2"]),
+  shareCode: shareCode.optional().default(""),
+  checkedOn: z.string().optional().default(""),
+  expiresOn: z.string().optional().default(""),
+});
+
+export async function uploadComplianceDocument(formData: FormData) {
+  const session = await requireRole([...SCHEDULER_ROLES, "worker"]);
+  const parsed = documentSchema.safeParse({
+    workerId: formData.get("workerId"),
+    documentType: formData.get("documentType"),
+    shareCode: formData.get("shareCode") ?? "",
+    checkedOn: formData.get("checkedOn") ?? "",
+    expiresOn: formData.get("expiresOn") ?? "",
+  });
+  if (!parsed.success) fail(documentReturnPath(session.membership.role, Number(formData.get("workerId"))), parsed.error.issues[0]?.message ?? "Check the document");
+  const input = parsed.data;
+  if (session.membership.role === "worker" && session.membership.worker_id !== input.workerId) {
+    fail("/employee/profile", "You can only upload your own documents");
+  }
+  const file = formData.get("file");
+  const hasFile = file instanceof File && file.size > 0;
+  if (input.documentType === "food_hygiene_l2" && !hasFile) fail(returnTo(session.membership.role, input.workerId), "Upload the Level 2 certificate");
+  if (input.documentType === "food_hygiene_l2" && !input.expiresOn) fail(returnTo(session.membership.role, input.workerId), "Enter the certificate expiry date");
+  if (input.documentType === "right_to_work" && !hasFile && !input.shareCode) {
+    fail(returnTo(session.membership.role, input.workerId), "Upload a document or enter a share code");
+  }
+  if (input.documentType === "right_to_work" && !input.checkedOn) {
+    fail(returnTo(session.membership.role, input.workerId), "Enter the date the right-to-work check was made");
+  }
+  let storagePath: string | null = null;
+  if (hasFile && file instanceof File) {
+    if (file.size > 10 * 1024 * 1024) fail(returnTo(session.membership.role, input.workerId), "Files must be 10 MB or smaller");
+    const extension = extensionFor(file.type);
+    if (!extension) fail(returnTo(session.membership.role, input.workerId), "Upload a PDF, JPEG or PNG");
+    storagePath = `${session.membership.agency_id}/${input.workerId}/${crypto.randomUUID()}.${extension}`;
+    const { error: uploadError } = await session.supabase.storage.from("worker-documents").upload(storagePath, file, { contentType: file.type, upsert: false });
+    if (uploadError) fail(returnTo(session.membership.role, input.workerId), uploadError.message);
+  }
+  const { error } = await session.supabase.from("worker_documents").insert({
+    agency_id: session.membership.agency_id,
+    worker_id: input.workerId,
+    document_type: input.documentType,
+    storage_path: storagePath,
+    share_code: input.shareCode || null,
+    checked_on: input.checkedOn || null,
+    expires_on: input.expiresOn || null,
+    status: "pending",
+  });
+  if (error) fail(returnTo(session.membership.role, input.workerId), error.message);
+  revalidatePath(returnTo(session.membership.role, input.workerId));
+  redirect(`${returnTo(session.membership.role, input.workerId)}?notice=Document submitted for review`);
+}
+
+export async function reviewDocument(formData: FormData) {
+  const session = await requireRole(SCHEDULER_ROLES);
+  const documentId = Number(formData.get("documentId"));
+  const workerId = Number(formData.get("workerId"));
+  const decision = String(formData.get("decision") ?? "");
+  const { error } = await session.supabase.rpc("verify_worker_document", { p_document_id: documentId, p_decision: decision });
+  if (error) fail(`/agency/people/${workerId}`, error.message);
+  revalidatePath(`/agency/people/${workerId}`);
+  revalidatePath("/agency/compliance");
+  redirect(`/agency/people/${workerId}?notice=Document ${decision === "approve" ? "verified" : "rejected"}`);
+}
+
+export async function reviewTimesheet(formData: FormData) {
+  const session = await requireRole(["owner", "admin", "finance", "client"]);
+  const timesheetId = Number(formData.get("timesheetId"));
+  const decision = String(formData.get("decision") ?? "");
+  const reason = String(formData.get("reason") ?? "");
+  const destination = session.membership.role === "client" ? "/client/timesheets" : "/agency/timesheets";
+  const { error } = await session.supabase.rpc("review_timesheet", {
+    p_timesheet_id: timesheetId,
+    p_decision: decision,
+    p_reason: reason || null,
+  });
+  if (error) fail(destination, error.message);
+  revalidatePath(destination);
+  redirect(`${destination}?notice=Timesheet updated`);
+}
+
+function extensionFor(type: string) {
+  if (type === "application/pdf") return "pdf";
+  if (type === "image/jpeg") return "jpg";
+  if (type === "image/png") return "png";
+  return null;
+}
+
+function returnTo(role: string, workerId: number) {
+  return role === "worker" ? "/employee/profile" : `/agency/people/${workerId}`;
+}
+
+function documentReturnPath(role: string, workerId: number) {
+  return workerId ? returnTo(role, workerId) : "/agency/people";
+}

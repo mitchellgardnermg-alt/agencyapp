@@ -1,15 +1,6 @@
 # ShiftPilot
 
-ShiftPilot is a first-draft, multi-portal operations application for a UK temporary hospitality staffing agency.
-
-## Included
-
-- Agency operations dashboard
-- Employee, booking and shift management
-- Timesheet approval and financial views
-- Employee shift offers, schedule, earnings and profile pages
-- Client booking, approval and invoice pages
-- Responsive desktop sidebar and mobile navigation
+Operations software for a UK hospitality temp agency: bookings, compliance, clock-in and client-approved timesheets.
 
 ## Local development
 
@@ -18,4 +9,16 @@ npm install
 npm run dev
 ```
 
-This client-demo build stores interactive booking changes in the browser. Production database, authentication and file storage remain the next implementation phase.
+Copy `.env.example` to `.env.local` and set the Supabase URL, publishable key and site URL. In the Supabase dashboard, allow `${NEXT_PUBLIC_SITE_URL}/auth/callback` as a redirect URL and enable email sign-in. Magic-link invites and password resets use Supabase Auth email.
+
+Apply every file in `supabase/migrations`, in filename order, to the Supabase project those environment variables point at. This repository does not name a Supabase project.
+
+## Checks
+
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run test:rls   # needs DATABASE_URL for Postgres 16
+npm run build
+```

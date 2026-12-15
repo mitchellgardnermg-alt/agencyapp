@@ -1,5 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { homeForRole } from "@/lib/paths";
+
+const OPEN_PATHS = new Set(["/", "/auth/login", "/auth/sign-up", "/auth/forgot-password", "/auth/callback", "/auth/reset-password"]);
 
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -19,18 +22,52 @@ export async function updateSession(request: NextRequest) {
   );
   const { data: { user } } = await supabase.auth.getUser();
   const path = request.nextUrl.pathname;
-  const isAuthPage = path.startsWith("/auth");
-  if (!user && path !== "/" && !isAuthPage && !path.startsWith("/api/health")) {
+  const isOpen = OPEN_PATHS.has(path) || path.startsWith("/auth/");
+
+  if (!user && path.startsWith("/api")) {
+    return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+  }
+  if (!user && !isOpen) {
     const url = request.nextUrl.clone();
     url.pathname = "/auth/login";
     url.searchParams.set("next", path);
     return NextResponse.redirect(url);
   }
-  if (user && isAuthPage) {
-    const { data: membership } = await supabase.from("agency_memberships").select("role").eq("user_id", user.id).eq("status", "active").limit(1).maybeSingle();
+  if (!user) return response;
+
+  const { data: membership } = await supabase
+    .from("agency_memberships")
+    .select("role")
+    .eq("user_id", user.id)
+    .eq("status", "active")
+    .limit(1)
+    .maybeSingle();
+  const home = homeForRole(membership?.role);
+
+  if (path === "/" || path === "/auth/login" || path === "/auth/sign-up") {
     const url = request.nextUrl.clone();
-    url.pathname = !membership ? "/onboarding" : membership.role === "worker" ? "/employee/dashboard" : membership.role === "client" ? "/client/dashboard" : "/agency/dashboard";
+    url.pathname = home;
+    url.search = "";
     return NextResponse.redirect(url);
+  }
+  if (!membership && path !== "/onboarding" && !path.startsWith("/auth/") && !path.startsWith("/api")) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/onboarding";
+    return NextResponse.redirect(url);
+  }
+  if (membership && path === "/onboarding") {
+    const url = request.nextUrl.clone();
+    url.pathname = home;
+    return NextResponse.redirect(url);
+  }
+  if (membership?.role === "worker" && (path.startsWith("/agency") || path.startsWith("/client"))) {
+    return NextResponse.redirect(new URL("/employee/dashboard", request.url));
+  }
+  if (membership?.role === "client" && (path.startsWith("/agency") || path.startsWith("/employee"))) {
+    return NextResponse.redirect(new URL("/client/dashboard", request.url));
+  }
+  if (membership && membership.role !== "worker" && membership.role !== "client" && (path.startsWith("/employee") || path.startsWith("/client"))) {
+    return NextResponse.redirect(new URL("/agency/dashboard", request.url));
   }
   return response;
 }

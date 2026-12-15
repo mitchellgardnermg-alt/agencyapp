@@ -1,0 +1,60 @@
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+export function zonedWallTimeToUtc(date: string, time: string, timeZone = "Europe/London"): Date {
+  if (!DAY.test(date) || !TIME.test(time)) throw new Error("Invalid date or time");
+  const [year, month, day] = date.split("-").map(Number);
+  const [hour, minute] = time.split(":").map(Number);
+  const utcGuess = Date.UTC(year, month - 1, day, hour, minute, 0);
+  const parts = wallParts(new Date(utcGuess), timeZone);
+  const asUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+  return new Date(utcGuess - (asUtc - utcGuess));
+}
+
+export function shiftInterval(
+  date: string,
+  start: string,
+  end: string,
+  now = new Date(),
+  timeZone = "Europe/London",
+): { ok: true; startsAt: Date; endsAt: Date } | { ok: false; error: string } {
+  if (!DAY.test(date) || !TIME.test(start) || !TIME.test(end)) {
+    return { ok: false, error: "Choose a valid date and times" };
+  }
+  const startsAt = zonedWallTimeToUtc(date, start, timeZone);
+  const endDate = end <= start ? addDays(date, 1) : date;
+  const endsAt = zonedWallTimeToUtc(endDate, end, timeZone);
+  if (!(endsAt > startsAt)) return { ok: false, error: "The shift must end after it starts" };
+  if (startsAt.getTime() <= now.getTime()) return { ok: false, error: "Choose a shift that starts in the future" };
+  return { ok: true, startsAt, endsAt };
+}
+
+export function addDays(date: string, days: number): string {
+  const [year, month, day] = date.split("-").map(Number);
+  const next = new Date(Date.UTC(year, month - 1, day + days));
+  return next.toISOString().slice(0, 10);
+}
+
+export function londonToday(now = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/London",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
+function wallParts(instant: Date, timeZone: string) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(instant);
+  const value = (type: string) => Number(parts.find((part) => part.type === type)?.value);
+  return { year: value("year"), month: value("month"), day: value("day"), hour: value("hour"), minute: value("minute"), second: value("second") };
+}
