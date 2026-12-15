@@ -3,7 +3,7 @@ import { createWorker } from "@/app/agency/actions";
 import { Flash } from "@/components/flash";
 import { formatPounds, labelStatus } from "@/lib/format";
 import { one } from "@/lib/rows";
-import { ADMIN_ROLES, requireRole, STAFF_ROLES } from "@/lib/session";
+import { requireRole, SCHEDULER_ROLES, STAFF_ROLES } from "@/lib/session";
 
 export default async function PeoplePage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
   const params = await searchParams;
@@ -13,7 +13,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
     session.supabase.from("workers").select("id, display_name, email, status, right_to_work_status, employee_number, worker_roles(pay_rate, job_roles(name))").eq("agency_id", agencyId).order("display_name"),
     session.supabase.from("job_roles").select("id, name").eq("agency_id", agencyId).eq("active", true).order("name"),
   ]);
-  const canAdd = (ADMIN_ROLES as readonly string[]).includes(session.membership.role);
+  const canAdd = (SCHEDULER_ROLES as readonly string[]).includes(session.membership.role);
 
   return (
     <>

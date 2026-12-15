@@ -1,3 +1,4 @@
+import { requestErasure } from "@/app/employee/actions";
 import { DocumentForm } from "@/components/document-form";
 import { Flash } from "@/components/flash";
 import { documentExpiryState } from "@/lib/domain/assignment";
@@ -35,6 +36,16 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
         ))}
       </div>
       <DocumentForm workerId={workerId} />
+      <div className="card">
+        <h3>Your data</h3>
+        <p>You can download a copy of the details this agency holds, or ask them to anonymise your record. Right-to-work evidence is kept for your employment and for two years after you leave.</p>
+        <p><a className="secondary" href="/api/privacy/export">Download my data</a></p>
+        <form action={requestErasure} className="form">
+          <label className="wide2">Note for the agency<textarea name="note" placeholder="Optional" /></label>
+          <div className="modalfoot wide2"><button className="secondary" type="submit">Request deletion</button></div>
+        </form>
+        <p><a href="/privacy">Privacy notice</a></p>
+      </div>
     </>
   );
 }

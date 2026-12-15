@@ -7,7 +7,7 @@ import { documentExpiryState } from "@/lib/domain/assignment";
 import { londonToday } from "@/lib/dates";
 import { labelStatus } from "@/lib/format";
 import { one } from "@/lib/rows";
-import { ADMIN_ROLES, requireRole, SCHEDULER_ROLES, STAFF_ROLES } from "@/lib/session";
+import { requireRole, SCHEDULER_ROLES, STAFF_ROLES } from "@/lib/session";
 
 export default async function WorkerPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; notice?: string }> }) {
   const { id } = await params;
@@ -19,7 +19,7 @@ export default async function WorkerPage({ params, searchParams }: { params: Pro
   const { data: documents } = await session.supabase.from("worker_documents").select("id, document_type, status, share_code, checked_on, expires_on, storage_path, created_at").eq("worker_id", worker.id).order("created_at", { ascending: false });
   const today = londonToday();
   const canReview = (SCHEDULER_ROLES as readonly string[]).includes(session.membership.role);
-  const canInvite = (ADMIN_ROLES as readonly string[]).includes(session.membership.role);
+  const canInvite = (SCHEDULER_ROLES as readonly string[]).includes(session.membership.role);
 
   return (
     <>

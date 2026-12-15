@@ -14,11 +14,17 @@ const noticeSchema = z.object({
 });
 
 export async function sendOnce(supabase: Supabase, agencyId: number, message: OutboundMessage) {
+  let fromName = message.fromName;
+  if (!fromName) {
+    const { data: agency } = await supabase.from("agencies").select("email_from_name, display_name").eq("id", agencyId).maybeSingle();
+    fromName = agency?.email_from_name || agency?.display_name || null;
+  }
   const { data: existing } = await supabase.from("outbound_notices").select("channel").eq("agency_id", agencyId).eq("dedupe_key", message.dedupeKey);
   const sent = new Set((existing ?? []).map((row) => row.channel));
   const results = await deliverMessage(
     {
       ...message,
+      fromName,
       email: sent.has("email") ? null : message.email,
       phone: sent.has("sms") ? null : message.phone,
     },

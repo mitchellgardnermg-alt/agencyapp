@@ -1,6 +1,8 @@
 # ShiftPilot
 
-Operations software for a UK hospitality temp agency: bookings, compliance, clock-in and client-approved timesheets.
+Operations software for a UK hospitality temp agency: bookings, compliance, clock-in, client-approved timesheets, invoices and agency billing.
+
+The public site is `/`. Signed-in work is on `/agency`, `/employee` and `/client`. `/app` sends a signed-in person to the right desk.
 
 ## Local development
 
@@ -9,11 +11,7 @@ npm install
 npm run dev
 ```
 
-Copy `.env.example` to `.env.local` and set the Supabase URL, publishable key and site URL. In the Supabase dashboard, allow `${NEXT_PUBLIC_SITE_URL}/auth/callback` as a redirect URL and enable email sign-in. Magic-link invites and password resets use Supabase Auth email.
-
-Apply every file in `supabase/migrations`, in filename order, to the Supabase project those environment variables point at. This repository does not name a Supabase project.
-
-Offer, late clock-in and document-expiry emails use Resend when `RESEND_API_KEY` and `RESEND_FROM` are set. SMS uses Twilio when `SMS_PROVIDER=twilio` and the Twilio variables are set. Leave `SMS_PROVIDER=none` to send email only. Do not commit those secrets.
+Copy `.env.example` to `.env.local`. Apply every file in `supabase/migrations`, in filename order, to the Supabase project those environment variables point at. This repository does not name a Supabase project. Do not commit secrets.
 
 ## Checks
 
@@ -24,3 +22,59 @@ npm test
 npm run test:rls   # needs DATABASE_URL for Postgres 16
 npm run build
 ```
+
+## Setup
+
+### Migrations
+
+Apply these in filename order, on the project behind `NEXT_PUBLIC_SUPABASE_URL`:
+
+1. `202612100001_initial_shiftpilot.sql`
+2. `202612100002_auth_onboarding.sql`
+3. `202612100003_operational_workflows.sql`
+4. `202612100004_function_security.sql`
+5. `202612120001_worker_assignment.sql`
+6. `202612140001_shift_lifecycle.sql`
+7. `202612150001_professional_assignment.sql`
+8. `202612151001_integrity_compliance.sql`
+9. `202612151002_availability_offers_geofence.sql`
+10. `202612151003_invoices_notices.sql`
+11. `202612151004_billing_branding_gdpr.sql`
+
+### Environment
+
+`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_SITE_URL`.
+
+`SUPABASE_SERVICE_ROLE_KEY` for the cron route and the Stripe webhook. It bypasses row-level security. Keep it on the server.
+
+`RESEND_API_KEY` and `RESEND_FROM` for email. The agency's sender name is used with the address in `RESEND_FROM`.
+
+`SMS_PROVIDER=none`, or `twilio` with `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_FROM`.
+
+`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_STARTER`, `STRIPE_PRICE_GROWTH`, `STRIPE_PRICE_PRO`.
+
+`CRON_SECRET`, a long random string.
+
+### Supabase Auth
+
+Allow `${NEXT_PUBLIC_SITE_URL}/auth/callback` as a redirect URL. Enable email sign-in. Magic-link invites and password resets use Supabase's email provider, so configure SMTP or the built-in mailer. Site URL should match `NEXT_PUBLIC_SITE_URL`.
+
+### Stripe
+
+Create three products, each with one monthly GBP price: Starter £99, Growth £199, Pro £299. Put the price ids in the environment. Do not turn on automatic tax unless a tax registration exists.
+
+Webhook endpoint: `${NEXT_PUBLIC_SITE_URL}/api/stripe/webhook`.
+
+Events: `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`, `charge.dispute.created`, `charge.refunded`, `radar.early_fraud_warning.created`.
+
+In the Customer Portal, allow the owner to update the payment method and cancel. Checkout uses `en-GB`. A new agency has a 14-day local trial. Checkout keeps the remaining trial when more than 48 hours are left, and does not add a second trial.
+
+Plans limit active workers and recruiter seats (owner, admin, scheduler, finance): Starter 25 and 2, Growth 100 and 5, Pro 300 and 15. The local trial uses Growth limits until a plan is chosen. An unpaid agency is read-only. Clock-in and client approval of hours already booked still work.
+
+### Cron
+
+`vercel.json` schedules `GET /api/cron/operations` every 15 minutes. Vercel sends `Authorization: Bearer CRON_SECRET`. The route expires offers, then emails or texts new offers, late clock-ins and documents expiring within 14 days. It uses the service role because those jobs are not tied to a signed-in user.
+
+If the Vercel plan only allows a coarser cron, change the schedule in `vercel.json`. Offers also expire when someone opens them, so a slower cron still catches up, later.
+
+pg_cron is not used. The notices go out through Resend and Twilio, which live in this app.

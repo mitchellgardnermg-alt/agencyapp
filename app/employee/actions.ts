@@ -58,3 +58,20 @@ export async function respondToOffer(formData: FormData) {
   revalidatePath("/employee/schedule");
   redirect(`/employee/offers?notice=${decision === "accept" ? "Shift accepted" : "Offer declined"}`);
 }
+
+export async function requestErasure(formData: FormData) {
+  const session = await requireRole(["worker"]);
+  if (!session.membership.worker_id) fail("This sign-in is not linked to a worker record yet", "/employee/profile");
+  const note = String(formData.get("note") ?? "").trim().slice(0, 500);
+  const { error } = await session.supabase.from("privacy_requests").insert({
+    agency_id: session.membership.agency_id,
+    worker_id: session.membership.worker_id,
+    requested_by: session.user.id,
+    kind: "erasure",
+    status: "open",
+    note: note || null,
+  });
+  if (error) fail(error.message, "/employee/profile");
+  revalidatePath("/employee/profile");
+  redirect("/employee/profile?notice=Deletion request sent to the agency");
+}

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { shiftInterval } from "@/lib/dates";
+import { requireWorkerCapacity, requireWritable } from "@/lib/billing/guard";
 import { ADMIN_ROLES, requireRole, SCHEDULER_ROLES } from "@/lib/session";
 import { sendOnce } from "@/lib/notify/dispatch";
 import { sendMagicLink } from "@/lib/site";
@@ -51,7 +52,8 @@ const bookingSchema = z.object({
 const shareCode = z.string().trim().transform((value) => value.replace(/\s+/g, "").toUpperCase()).refine((value) => value === "" || /^[A-Z0-9]{6,12}$/.test(value), "Enter a share code of 6 to 12 letters and numbers");
 
 export async function createWorker(formData: FormData) {
-  const session = await requireRole(ADMIN_ROLES);
+  const session = await requireRole(SCHEDULER_ROLES);
+  await requireWorkerCapacity(session, "/agency/people");
   const parsed = workerSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) fail("/agency/people", parsed.error.issues[0]?.message ?? "Check the worker details");
   const input = parsed.data;
@@ -92,7 +94,8 @@ export async function createWorker(formData: FormData) {
 }
 
 export async function resendWorkerLink(formData: FormData) {
-  const session = await requireRole(ADMIN_ROLES);
+  const session = await requireRole(SCHEDULER_ROLES);
+  await requireWritable(session, "/agency/people");
   const workerId = Number(formData.get("workerId"));
   const { data: worker } = await session.supabase.from("workers").select("id, email").eq("id", workerId).eq("agency_id", session.membership.agency_id).maybeSingle();
   if (!worker?.email) fail("/agency/people", "This worker has no email address");
@@ -112,6 +115,7 @@ export async function resendWorkerLink(formData: FormData) {
 
 export async function createClientAccount(formData: FormData) {
   const session = await requireRole(ADMIN_ROLES);
+  await requireWritable(session, "/agency/clients");
   const parsed = clientSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) fail("/agency/clients", parsed.error.issues[0]?.message ?? "Check the client details");
   const input = parsed.data;
@@ -156,6 +160,7 @@ export async function createClientAccount(formData: FormData) {
 
 export async function createRole(formData: FormData) {
   const session = await requireRole(ADMIN_ROLES);
+  await requireWritable(session, "/agency/settings");
   const name = String(formData.get("name") ?? "").trim();
   if (name.length < 2) fail("/agency/settings", "Enter a role name");
   const { error } = await session.supabase.from("job_roles").insert({
@@ -170,6 +175,7 @@ export async function createRole(formData: FormData) {
 
 export async function createBooking(formData: FormData) {
   const session = await requireRole(SCHEDULER_ROLES);
+  await requireWritable(session, "/agency/bookings");
   const parsed = bookingSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) fail("/agency/bookings", parsed.error.issues[0]?.message ?? "Check the booking");
   const input = parsed.data;
@@ -203,6 +209,7 @@ export async function createBooking(formData: FormData) {
 
 export async function offerWorker(formData: FormData) {
   const session = await requireRole(SCHEDULER_ROLES);
+  await requireWritable(session, `/agency/bookings/${Number(formData.get("bookingId")) || ""}`);
   const bookingId = Number(formData.get("bookingId"));
   const workerId = Number(formData.get("workerId"));
   const hours = Number(formData.get("hours") || 4);
@@ -232,6 +239,7 @@ export async function offerWorker(formData: FormData) {
 
 export async function raiseInvoice(formData: FormData) {
   const session = await requireRole(["owner", "admin", "finance"]);
+  await requireWritable(session, "/agency/finance");
   const clientId = Number(formData.get("clientId"));
   if (!clientId) fail("/agency/finance", "Choose a client");
   const { error } = await session.supabase.rpc("raise_client_invoice", { p_client_id: clientId });
@@ -243,6 +251,7 @@ export async function raiseInvoice(formData: FormData) {
 
 export async function updateVenuePin(formData: FormData) {
   const session = await requireRole(SCHEDULER_ROLES);
+  await requireWritable(session, "/agency/clients");
   const venueId = Number(formData.get("venueId"));
   const latitude = Number(formData.get("latitude"));
   const longitude = Number(formData.get("longitude"));
@@ -257,6 +266,7 @@ export async function updateVenuePin(formData: FormData) {
 
 export async function assignWorker(formData: FormData) {
   const session = await requireRole(SCHEDULER_ROLES);
+  await requireWritable(session, `/agency/bookings/${Number(formData.get("bookingId")) || ""}`);
   const bookingId = Number(formData.get("bookingId"));
   const workerId = Number(formData.get("workerId"));
   if (!bookingId || !workerId) fail(`/agency/bookings/${bookingId || ""}`, "Choose an eligible worker");
@@ -288,6 +298,7 @@ export async function uploadComplianceDocument(formData: FormData) {
   if (session.membership.role === "worker" && session.membership.worker_id !== input.workerId) {
     fail("/employee/profile", "You can only upload your own documents");
   }
+  if (session.membership.role !== "worker") await requireWritable(session, `/agency/people/${input.workerId}`);
   const file = formData.get("file");
   const hasFile = file instanceof File && file.size > 0;
   if (input.documentType === "food_hygiene_l2" && !hasFile) fail(returnTo(session.membership.role, input.workerId), "Upload the Level 2 certificate");
@@ -324,6 +335,7 @@ export async function uploadComplianceDocument(formData: FormData) {
 
 export async function reviewDocument(formData: FormData) {
   const session = await requireRole(SCHEDULER_ROLES);
+  await requireWritable(session, `/agency/people/${Number(formData.get("workerId")) || ""}`);
   const documentId = Number(formData.get("documentId"));
   const workerId = Number(formData.get("workerId"));
   const decision = String(formData.get("decision") ?? "");

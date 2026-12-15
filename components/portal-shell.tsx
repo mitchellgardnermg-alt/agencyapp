@@ -39,30 +39,53 @@ function isActive(path: string, href: string) {
   return path === href || path.startsWith(`${href}/`);
 }
 
+function agencyLinks(role: string | undefined) {
+  if (role === "finance") {
+    return NAV.agency.filter((link) => ["/agency/dashboard", "/agency/timesheets", "/agency/finance"].includes(link.href));
+  }
+  if (role === "scheduler") return NAV.agency.filter((link) => link.href !== "/agency/finance");
+  return NAV.agency;
+}
+
 export function PortalShell({
   portal,
   agencyName,
   personName,
   roleLabel,
+  role,
+  brandColor,
+  logoUrl,
+  readOnly,
+  billingAlert,
   children,
 }: {
   portal: Portal;
   agencyName: string;
   personName: string;
   roleLabel: string;
+  role?: string;
+  brandColor?: string;
+  logoUrl?: string | null;
+  readOnly?: boolean;
+  billingAlert?: string | null;
   children: React.ReactNode;
 }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
-  const links = NAV[portal];
+  const links = portal === "agency" ? agencyLinks(role) : NAV[portal];
   const current = links.find((link) => isActive(path, link.href));
 
   return (
-    <div className={portal === "employee" ? "shell with-tabbar" : "shell"}>
+    <div className={portal === "employee" ? "shell with-tabbar" : "shell"} style={{ "--blue": brandColor || "#2865e8" } as React.CSSProperties}>
       <aside className={open ? "open" : ""}>
         <div className="brand">
-          <i>S</i>
-          <div><b>ShiftPilot</b><span>Hospitality staffing</span></div>
+          {logoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img className="brandlogo" src={logoUrl} alt="" />
+          ) : (
+            <i>{agencyName.slice(0, 1).toUpperCase()}</i>
+          )}
+          <div><b>{agencyName}</b><span>Hospitality staffing</span></div>
           <button type="button" aria-label="Close menu" onClick={() => setOpen(false)}><X /></button>
         </div>
         <div className="workspace">
@@ -95,7 +118,11 @@ export function PortalShell({
             <h1>{current?.label ?? "Workspace"}</h1>
           </div>
         </header>
-        <section className="content">{children}</section>
+        <section className="content">
+          {portal === "agency" && readOnly && <p className="form-error">This agency is read-only until the subscription is active. Clock-in and client approval of hours still work. Open Settings to subscribe.</p>}
+          {portal === "agency" && billingAlert && <p className="form-error">{billingAlert}</p>}
+          {children}
+        </section>
         {portal === "employee" && (
           <nav className="bottomnav" aria-label="Worker">
             {links.map((link) => (

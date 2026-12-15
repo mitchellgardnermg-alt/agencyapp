@@ -1,8 +1,19 @@
 import type { Delivery } from "@/lib/notify/deliver";
 
-export async function sendEmail(input: { to: string; subject: string; text: string }): Promise<Delivery> {
-  const key = process.env.RESEND_API_KEY;
+export function formatFromAddress(fromName: string | null | undefined): string | null {
   const from = process.env.RESEND_FROM;
+  if (!from) return null;
+  const match = from.match(/<([^>]+)>/);
+  const email = (match?.[1] ?? from).trim();
+  if (!email.includes("@")) return null;
+  const fallback = from.replace(/<[^>]+>/, "").trim();
+  const name = (fromName?.trim() || fallback || "ShiftPilot").replace(/[<>"]/g, "");
+  return `${name} <${email}>`;
+}
+
+export async function sendEmail(input: { to: string; subject: string; text: string; fromName?: string | null }): Promise<Delivery> {
+  const key = process.env.RESEND_API_KEY;
+  const from = formatFromAddress(input.fromName);
   if (!key || !from) return { status: "skipped", detail: "Email is not configured" };
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",

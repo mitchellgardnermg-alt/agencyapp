@@ -7,7 +7,7 @@ import { requireRole } from "@/lib/session";
 
 export default async function FinancePage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
   const params = await searchParams;
-  const session = await requireRole(["owner", "admin", "finance", "scheduler"]);
+  const session = await requireRole(["owner", "admin", "finance"]);
   const canBill = ["owner", "admin", "finance"].includes(session.membership.role);
   const [{ data: timesheets }, { data: clients }, { data: invoices }] = await Promise.all([
     session.supabase.from("timesheets").select("id, payable_minutes, pay_rate, charge_rate, workers(display_name), clients(company_name), bookings(starts_at)").eq("agency_id", session.membership.agency_id).eq("status", "admin_approved").order("id", { ascending: false }),

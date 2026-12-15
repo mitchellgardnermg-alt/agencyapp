@@ -18,6 +18,8 @@ describe("return paths", () => {
   it("refuses a worker the agency portal even if that was the requested return path", () => {
     expect(pathAllowedForRole("/agency/finance", "worker")).toBe(false);
     expect(pathAllowedForRole("/employee/earnings", "worker")).toBe(true);
+    expect(pathAllowedForRole("/app", "worker")).toBe(true);
+    expect(pathAllowedForRole("/privacy", "client")).toBe(true);
     expect(pathAllowedForRole("/client/timesheets", "client")).toBe(true);
   });
 });
