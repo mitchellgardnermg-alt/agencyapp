@@ -73,8 +73,8 @@ Plans limit active workers and recruiter seats (owner, admin, scheduler, finance
 
 ### Cron
 
-`vercel.json` schedules `GET /api/cron/operations` every 15 minutes. Vercel sends `Authorization: Bearer CRON_SECRET`. The route expires offers, then emails or texts new offers, late clock-ins and documents expiring within 14 days. It uses the service role because those jobs are not tied to a signed-in user.
+`vercel.json` schedules `GET /api/cron/operations` once a day at 06:00 UTC. Vercel sends `Authorization: Bearer CRON_SECRET`. The route expires offers, then emails or texts new offers, late clock-ins and documents expiring within 14 days. It uses the service role because those jobs are not tied to a signed-in user.
 
-If the Vercel plan only allows a coarser cron, change the schedule in `vercel.json`. Offers also expire when someone opens them, so a slower cron still catches up, later.
+The daily schedule is what a Vercel Hobby plan will deploy. Hobby rejects any cron that runs more than once a day, and that rejection fails the whole preview. A shift is marked late once it is 15 minutes past its start; the cron only decides when that check runs. Offers also expire when someone opens them, so a daily sweep still catches up. On a Pro plan, change the schedule in `vercel.json` to `*/15 * * * *` if notices should go out within a quarter of an hour.
 
 pg_cron is not used. The notices go out through Resend and Twilio, which live in this app.
