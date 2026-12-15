@@ -33,16 +33,19 @@ export async function POST(request:Request){
   const body:any=await request.json();
   const booking=Array.isArray(body?.bookings)?body.bookings[0]:null;
   if(!booking) return NextResponse.json({error:"Booking details are required"},{status:400});
+  const startsAt=new Date(booking.startsAt),endsAt=new Date(booking.endsAt);
+  if(!Number.isFinite(startsAt.getTime())||!Number.isFinite(endsAt.getTime())||endsAt<=startsAt||startsAt<=new Date()) return NextResponse.json({error:"Choose a valid future shift with an end time after its start time"},{status:400});
   const [{data:client},{data:role}]=await Promise.all([
     supabase.from("clients").select("id").eq("agency_id",agencyId).eq("company_name",booking.client).maybeSingle(),
     supabase.from("job_roles").select("id").eq("agency_id",agencyId).eq("name",booking.role).maybeSingle()
   ]);
   if(!client||!role) return NextResponse.json({error:"Client or role was not found"},{status:400});
-  const {data:venue}=await supabase.from("venues").select("id").eq("agency_id",agencyId).eq("client_id",client.id).eq("name",booking.venue).maybeSingle();
+  let {data:venue}=await supabase.from("venues").select("id").eq("agency_id",agencyId).eq("client_id",client.id).eq("name",booking.venue).maybeSingle();
+  if(!venue){const fallback=await supabase.from("venues").select("id").eq("agency_id",agencyId).eq("client_id",client.id).order("id").limit(1).maybeSingle();venue=fallback.data}
   if(!venue) return NextResponse.json({error:"Venue was not found"},{status:400});
   const {data,error}=await supabase.from("bookings").insert({agency_id:agencyId,client_id:client.id,venue_id:venue.id,job_role_id:role.id,status:"unfilled",
-    starts_at:"2026-12-04T17:00:00Z",ends_at:"2026-12-04T23:30:00Z",workers_required:booking.needed,pay_rate:12.50,charge_rate:booking.rate,
-    description:"Created in the ShiftPilot booking workspace"}).select("id").single();
+    starts_at:startsAt.toISOString(),ends_at:endsAt.toISOString(),workers_required:booking.needed,pay_rate:Number(booking.payRate||12.5),charge_rate:Number(booking.rate),
+    uniform_requirements:booking.instructions||null,description:"Created in the ShiftPilot booking workspace"}).select("id").single();
   if(error) return NextResponse.json({error:error.message},{status:400});
   return NextResponse.json({ok:true,id:data.id});
 }
