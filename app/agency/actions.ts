@@ -8,6 +8,7 @@ import { requireWorkerCapacity, requireWritable } from "@/lib/billing/guard";
 import { ADMIN_ROLES, requireRole, SCHEDULER_ROLES } from "@/lib/session";
 import { sendOnce } from "@/lib/notify/dispatch";
 import { sendMagicLink } from "@/lib/site";
+import { friendlyError } from "@/lib/errors";
 
 function fail(path: string, message: string): never {
   redirect(`${path}?error=${encodeURIComponent(message)}`);
@@ -70,14 +71,14 @@ export async function createWorker(formData: FormData) {
     preferred_locations: input.location ? [input.location] : [],
     right_to_work_status: "pending",
   }).select("id").single();
-  if (error || !worker) fail("/agency/people", error?.message ?? "Worker could not be saved");
+  if (error || !worker) fail("/agency/people", error ? friendlyError(error) : "Worker could not be saved");
   const { error: roleError } = await session.supabase.from("worker_roles").insert({
     agency_id: session.membership.agency_id,
     worker_id: worker.id,
     job_role_id: input.roleId,
     pay_rate: input.payRate,
   });
-  if (roleError) fail(`/agency/people/${worker.id}`, roleError.message);
+  if (roleError) fail(`/agency/people/${worker.id}`, friendlyError(roleError));
   const { error: inviteError } = await session.supabase.from("invites").insert({
     agency_id: session.membership.agency_id,
     email: input.email,
@@ -86,7 +87,7 @@ export async function createWorker(formData: FormData) {
     invited_by: session.user.id,
     status: "pending",
   });
-  if (inviteError) fail(`/agency/people/${worker.id}`, inviteError.message);
+  if (inviteError) fail(`/agency/people/${worker.id}`, friendlyError(inviteError));
   const mailError = await sendMagicLink(input.email, "/employee/dashboard");
   revalidatePath("/agency/people");
   if (mailError) fail(`/agency/people/${worker.id}`, `Worker saved. The sign-in email was not sent: ${mailError}`);
@@ -107,7 +108,7 @@ export async function resendWorkerLink(formData: FormData) {
     invited_by: session.user.id,
     status: "pending",
   });
-  if (inviteError && inviteError.code !== "23505") fail(`/agency/people/${worker.id}`, inviteError.message);
+  if (inviteError && inviteError.code !== "23505") fail(`/agency/people/${worker.id}`, friendlyError(inviteError));
   const mailError = await sendMagicLink(worker.email, "/employee/dashboard");
   if (mailError) fail(`/agency/people/${worker.id}`, mailError);
   redirect(`/agency/people/${worker.id}?notice=Sign-in link sent`);
@@ -127,7 +128,7 @@ export async function createClientAccount(formData: FormData) {
     phone: input.phone || null,
     status: "active",
   }).select("id").single();
-  if (error || !client) fail("/agency/clients", error?.message ?? "Client could not be saved");
+  if (error || !client) fail("/agency/clients", error ? friendlyError(error) : "Client could not be saved");
   const latitude = input.latitude ? Number(input.latitude) : null;
   const longitude = input.longitude ? Number(input.longitude) : null;
   if ((latitude == null) !== (longitude == null)) fail("/agency/clients", "Enter both a latitude and a longitude for the venue pin");
@@ -142,7 +143,7 @@ export async function createClientAccount(formData: FormData) {
     latitude,
     longitude,
   });
-  if (venueError) fail("/agency/clients", venueError.message);
+  if (venueError) fail("/agency/clients", friendlyError(venueError));
   const { error: inviteError } = await session.supabase.from("invites").insert({
     agency_id: session.membership.agency_id,
     email: input.email,
@@ -151,7 +152,7 @@ export async function createClientAccount(formData: FormData) {
     invited_by: session.user.id,
     status: "pending",
   });
-  if (inviteError) fail("/agency/clients", inviteError.message);
+  if (inviteError) fail("/agency/clients", friendlyError(inviteError));
   const mailError = await sendMagicLink(input.email, "/client/dashboard");
   revalidatePath("/agency/clients");
   if (mailError) redirect(`/agency/clients?error=${encodeURIComponent(`Client saved. The sign-in email was not sent: ${mailError}`)}`);
@@ -168,7 +169,7 @@ export async function createRole(formData: FormData) {
     name,
     description: String(formData.get("description") ?? "").trim() || null,
   });
-  if (error) fail("/agency/settings", error.message);
+  if (error) fail("/agency/settings", friendlyError(error));
   revalidatePath("/agency/settings");
   redirect("/agency/settings?notice=Role added");
 }
@@ -202,7 +203,7 @@ export async function createBooking(formData: FormData) {
     uniform_requirements: input.instructions || null,
     description: "Created in ShiftPilot",
   }).select("id").single();
-  if (error || !data) fail("/agency/bookings", error?.message ?? "Booking could not be created");
+  if (error || !data) fail("/agency/bookings", error ? friendlyError(error) : "Booking could not be created");
   revalidatePath("/agency/bookings");
   redirect(`/agency/bookings/${data.id}?notice=Booking created`);
 }
@@ -215,7 +216,7 @@ export async function offerWorker(formData: FormData) {
   const hours = Number(formData.get("hours") || 4);
   if (!bookingId || !workerId) fail(`/agency/bookings/${bookingId || ""}`, "Choose an eligible worker");
   const { data: offerId, error } = await session.supabase.rpc("offer_shift", { p_booking_id: bookingId, p_worker_id: workerId, p_hours: hours });
-  if (error) fail(`/agency/bookings/${bookingId}`, error.message);
+  if (error) fail(`/agency/bookings/${bookingId}`, friendlyError(error));
   const [{ data: worker }, { data: booking }] = await Promise.all([
     session.supabase.from("workers").select("display_name, email, phone").eq("id", workerId).maybeSingle(),
     session.supabase.from("bookings").select("starts_at, clients(company_name)").eq("id", bookingId).maybeSingle(),
@@ -243,10 +244,22 @@ export async function raiseInvoice(formData: FormData) {
   const clientId = Number(formData.get("clientId"));
   if (!clientId) fail("/agency/finance", "Choose a client");
   const { error } = await session.supabase.rpc("raise_client_invoice", { p_client_id: clientId });
-  if (error) fail("/agency/finance", error.message);
+  if (error) fail("/agency/finance", friendlyError(error));
   revalidatePath("/agency/finance");
   revalidatePath("/client/invoices");
-  redirect("/agency/finance?notice=Invoice raised from locked timesheets");
+  redirect("/agency/finance?notice=Invoice raised. Issue it before the client can see it.");
+}
+
+export async function issueInvoice(formData: FormData) {
+  const session = await requireRole(["owner", "admin", "finance"]);
+  await requireWritable(session, "/agency/finance");
+  const invoiceId = Number(formData.get("invoiceId"));
+  if (!invoiceId) fail("/agency/finance", "Choose an invoice");
+  const { error } = await session.supabase.rpc("issue_client_invoice", { p_invoice_id: invoiceId });
+  if (error) fail("/agency/finance", friendlyError(error));
+  revalidatePath("/agency/finance");
+  revalidatePath("/client/invoices");
+  redirect("/agency/finance?notice=Invoice issued to the client");
 }
 
 export async function updateVenuePin(formData: FormData) {
@@ -259,7 +272,7 @@ export async function updateVenuePin(formData: FormData) {
     fail("/agency/clients", "Enter a latitude and longitude for the venue");
   }
   const { error } = await session.supabase.from("venues").update({ latitude, longitude }).eq("id", venueId).eq("agency_id", session.membership.agency_id);
-  if (error) fail("/agency/clients", error.message);
+  if (error) fail("/agency/clients", friendlyError(error));
   revalidatePath("/agency/clients");
   redirect("/agency/clients?notice=Venue pin saved. Workers must clock in within 200 metres.");
 }
@@ -271,7 +284,7 @@ export async function assignWorker(formData: FormData) {
   const workerId = Number(formData.get("workerId"));
   if (!bookingId || !workerId) fail(`/agency/bookings/${bookingId || ""}`, "Choose an eligible worker");
   const { error } = await session.supabase.rpc("assign_worker_to_booking", { p_booking_id: bookingId, p_worker_id: workerId });
-  if (error) fail(`/agency/bookings/${bookingId}`, error.message);
+  if (error) fail(`/agency/bookings/${bookingId}`, friendlyError(error));
   revalidatePath(`/agency/bookings/${bookingId}`);
   redirect(`/agency/bookings/${bookingId}?notice=Worker assigned`);
 }
@@ -316,7 +329,7 @@ export async function uploadComplianceDocument(formData: FormData) {
     if (!extension) fail(returnTo(session.membership.role, input.workerId), "Upload a PDF, JPEG or PNG");
     storagePath = `${session.membership.agency_id}/${input.workerId}/${crypto.randomUUID()}.${extension}`;
     const { error: uploadError } = await session.supabase.storage.from("worker-documents").upload(storagePath, file, { contentType: file.type, upsert: false });
-    if (uploadError) fail(returnTo(session.membership.role, input.workerId), uploadError.message);
+    if (uploadError) fail(returnTo(session.membership.role, input.workerId), friendlyError(uploadError));
   }
   const { error } = await session.supabase.from("worker_documents").insert({
     agency_id: session.membership.agency_id,
@@ -328,7 +341,7 @@ export async function uploadComplianceDocument(formData: FormData) {
     expires_on: input.expiresOn || null,
     status: "pending",
   });
-  if (error) fail(returnTo(session.membership.role, input.workerId), error.message);
+  if (error) fail(returnTo(session.membership.role, input.workerId), friendlyError(error));
   revalidatePath(returnTo(session.membership.role, input.workerId));
   redirect(`${returnTo(session.membership.role, input.workerId)}?notice=Document submitted for review`);
 }
@@ -340,7 +353,7 @@ export async function reviewDocument(formData: FormData) {
   const workerId = Number(formData.get("workerId"));
   const decision = String(formData.get("decision") ?? "");
   const { error } = await session.supabase.rpc("verify_worker_document", { p_document_id: documentId, p_decision: decision });
-  if (error) fail(`/agency/people/${workerId}`, error.message);
+  if (error) fail(`/agency/people/${workerId}`, friendlyError(error));
   revalidatePath(`/agency/people/${workerId}`);
   revalidatePath("/agency/compliance");
   redirect(`/agency/people/${workerId}?notice=Document ${decision === "approve" ? "verified" : "rejected"}`);
@@ -357,7 +370,7 @@ export async function reviewTimesheet(formData: FormData) {
     p_decision: decision,
     p_reason: reason || null,
   });
-  if (error) fail(destination, error.message);
+  if (error) fail(destination, friendlyError(error));
   revalidatePath(destination);
   redirect(`${destination}?notice=Timesheet updated`);
 }

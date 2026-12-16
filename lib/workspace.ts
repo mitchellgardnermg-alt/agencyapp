@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { friendlyError } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/server";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
@@ -52,7 +53,7 @@ export const clientBookingSchema = z.object({
 
 export async function loadWorkspace(supabase: Supabase) {
   const { data, error } = await supabase.rpc("get_shift_workspace");
-  if (error) return { error: error.message, workspace: null };
+  if (error) return { error: friendlyError(error), workspace: null };
   const parsed = workspaceSchema.safeParse(data ?? { role: "unknown" });
   if (!parsed.success) return { error: "Shift data could not be read", workspace: null };
   return { error: null, workspace: parsed.data };

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { friendlyError } from "@/lib/errors";
 
 type ShiftBody = {
   action?: string;
@@ -16,7 +17,7 @@ export async function GET() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
   const { data, error } = await supabase.rpc("get_shift_workspace");
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+  if (error) return NextResponse.json({ error: friendlyError(error) }, { status: 400 });
   return NextResponse.json({ workspace: data });
 }
 
@@ -33,7 +34,7 @@ export async function POST(request: Request) {
       p_longitude: body.longitude ?? null,
       p_location_consent: Boolean(body.locationConsent),
     });
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error) return NextResponse.json({ error: friendlyError(error) }, { status: 400 });
     return NextResponse.json({ ok: true, result: data });
   }
   if (body.action === "approve_timesheet" || body.action === "dispute_timesheet") {
@@ -42,7 +43,7 @@ export async function POST(request: Request) {
       p_decision: body.action === "approve_timesheet" ? "approve" : "dispute",
       p_reason: body.reason ?? null,
     });
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error) return NextResponse.json({ error: friendlyError(error) }, { status: 400 });
     return NextResponse.json({ ok: true, status: data });
   }
   return NextResponse.json({ error: "Unsupported shift action" }, { status: 400 });

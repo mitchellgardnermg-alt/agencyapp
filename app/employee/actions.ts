@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { shiftInterval } from "@/lib/dates";
 import { requireRole } from "@/lib/session";
+import { friendlyError } from "@/lib/errors";
 
 function fail(message: string, path = "/employee/availability"): never {
   redirect(`${path}?error=${encodeURIComponent(message)}`);
@@ -33,7 +34,7 @@ export async function saveAvailability(formData: FormData) {
     kind: parsed.data.kind,
     notes: parsed.data.notes || null,
   });
-  if (error) fail(error.message);
+  if (error) fail(friendlyError(error));
   revalidatePath("/employee/availability");
   redirect("/employee/availability?notice=Availability saved");
 }
@@ -43,7 +44,7 @@ export async function removeAvailability(formData: FormData) {
   const id = Number(formData.get("id"));
   if (!session.membership.worker_id || !id) fail("That window could not be removed");
   const { error } = await session.supabase.from("availability").delete().eq("id", id).eq("worker_id", session.membership.worker_id);
-  if (error) fail(error.message);
+  if (error) fail(friendlyError(error));
   revalidatePath("/employee/availability");
   redirect("/employee/availability?notice=Availability removed");
 }
@@ -53,7 +54,7 @@ export async function respondToOffer(formData: FormData) {
   const offerId = Number(formData.get("offerId"));
   const decision = String(formData.get("decision") ?? "");
   const { error } = await session.supabase.rpc("respond_to_shift_offer", { p_offer_id: offerId, p_decision: decision });
-  if (error) fail(error.message, "/employee/offers");
+  if (error) fail(friendlyError(error), "/employee/offers");
   revalidatePath("/employee/offers");
   revalidatePath("/employee/schedule");
   redirect(`/employee/offers?notice=${decision === "accept" ? "Shift accepted" : "Offer declined"}`);
@@ -71,7 +72,7 @@ export async function requestErasure(formData: FormData) {
     status: "open",
     note: note || null,
   });
-  if (error) fail(error.message, "/employee/profile");
+  if (error) fail(friendlyError(error), "/employee/profile");
   revalidatePath("/employee/profile");
   redirect("/employee/profile?notice=Deletion request sent to the agency");
 }

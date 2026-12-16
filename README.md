@@ -41,6 +41,10 @@ Apply these in filename order, on the project behind `NEXT_PUBLIC_SUPABASE_URL`:
 10. `202612151003_invoices_notices.sql`
 11. `202612151004_billing_branding_gdpr.sql`
 12. `202612151005_function_execute_grants.sql`
+13. `202612161600_create_shift_positions_definer.sql`
+14. `202612161700_fix_respond_to_shift_offer.sql`
+15. `202612161701_offer_shift_reoffer_and_expiry.sql`
+16. `202612161702_agency_invoice_details.sql`
 
 ### Environment
 

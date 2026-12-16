@@ -2,13 +2,14 @@ import { removeAvailability, saveAvailability } from "@/app/employee/actions";
 import { Flash } from "@/components/flash";
 import { formatWhen } from "@/lib/format";
 import { requireRole } from "@/lib/session";
+import { must } from "@/lib/errors";
 
 export default async function AvailabilityPage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
   const params = await searchParams;
   const session = await requireRole(["worker"]);
   const workerId = session.membership.worker_id;
   const { data: windows } = workerId
-    ? await session.supabase.from("availability").select("id, starts_at, ends_at, kind, notes").eq("worker_id", workerId).order("starts_at")
+    ? await must(session.supabase.from("availability").select("id, starts_at, ends_at, kind, notes").eq("worker_id", workerId).order("starts_at"))
     : { data: [] };
 
   return (

@@ -1,5 +1,6 @@
 import { respondToOffer } from "@/app/employee/actions";
 import { Flash } from "@/components/flash";
+import { friendlyError } from "@/lib/errors";
 import { formatPounds, formatWhen, labelStatus } from "@/lib/format";
 import { requireRole } from "@/lib/session";
 import { z } from "zod";
@@ -25,7 +26,7 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
   return (
     <>
       <Flash error={params.error} notice={params.notice} />
-      {error && <p className="form-error">{error.message}</p>}
+      {error && <p className="form-error">{friendlyError(error)}</p>}
       {!offers.success && <p className="form-error">Offers could not be read.</p>}
       <div className="intro">
         <div>

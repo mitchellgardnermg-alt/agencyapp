@@ -8,6 +8,18 @@ export function formatPounds(pounds: number): string {
   return formatPence(Math.round(pounds * 100));
 }
 
+export function formatDate(value: string | Date | null | undefined): string {
+  if (!value) return "";
+  const date = typeof value === "string" ? new Date(value.includes("T") ? value : `${value}T12:00:00Z`) : value;
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Europe/London",
+  }).format(date);
+}
+
 export function formatWhen(value: string | Date): string {
   return new Intl.DateTimeFormat("en-GB", {
     dateStyle: "medium",

@@ -9,6 +9,7 @@ import { requireSeatCapacity } from "@/lib/billing/guard";
 import { ADMIN_ROLES, requireRole } from "@/lib/session";
 import { sendMagicLink, siteUrl } from "@/lib/site";
 import { createServiceClient } from "@/lib/supabase/service";
+import { friendlyError } from "@/lib/errors";
 
 function fail(message: string, path = "/agency/settings"): never {
   redirect(`${path}?error=${encodeURIComponent(message)}`);
@@ -18,6 +19,8 @@ const brandingSchema = z.object({
   displayName: z.string().trim().min(2).max(80),
   emailFromName: z.string().trim().min(2).max(80),
   brandColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/, "Choose a colour as a hex value such as #2563eb"),
+  address: z.string().trim().max(240).optional().default(""),
+  vatNumber: z.string().trim().max(40).optional().default(""),
 });
 
 const inviteSchema = z.object({
@@ -29,7 +32,7 @@ function billingClient() {
   try {
     return createServiceClient();
   } catch {
-    fail("Add the Supabase service role key before taking payment");
+    fail("Billing not set up yet");
   }
 }
 
@@ -39,6 +42,8 @@ export async function updateBranding(formData: FormData) {
     displayName: formData.get("displayName"),
     emailFromName: formData.get("emailFromName"),
     brandColor: formData.get("brandColor"),
+    address: formData.get("address") ?? "",
+    vatNumber: formData.get("vatNumber") ?? "",
   });
   if (!parsed.success) fail(parsed.error.issues[0]?.message ?? "Check the branding");
   const file = formData.get("logo");
@@ -52,15 +57,17 @@ export async function updateBranding(formData: FormData) {
       contentType: file.type,
       upsert: true,
     });
-    if (uploadError) fail(uploadError.message);
+    if (uploadError) fail(friendlyError(uploadError));
   }
   const { error } = await session.supabase.from("agencies").update({
     display_name: parsed.data.displayName,
     email_from_name: parsed.data.emailFromName,
     brand_color: parsed.data.brandColor.toLowerCase(),
+    address: parsed.data.address || null,
+    vat_number: parsed.data.vatNumber || null,
     ...(logoPath ? { logo_path: logoPath } : {}),
   }).eq("id", session.membership.agency_id);
-  if (error) fail(error.message);
+  if (error) fail(friendlyError(error));
   revalidatePath("/agency", "layout");
   redirect("/agency/settings?notice=Branding saved");
 }
@@ -77,7 +84,7 @@ export async function inviteStaff(formData: FormData) {
     invited_by: session.user.id,
     status: "pending",
   });
-  if (error) fail(error.code === "23505" ? "That person already has a pending invite" : error.message);
+  if (error) fail(error.code === "23505" ? "That person already has a pending invite" : friendlyError(error));
   const linkError = await sendMagicLink(parsed.data.email, "/agency/dashboard");
   if (linkError) fail(linkError);
   revalidatePath("/agency/settings");
@@ -88,7 +95,7 @@ export async function startCheckout(formData: FormData) {
   const session = await requireRole(["owner"]);
   const plan = String(formData.get("plan") ?? "");
   const price = priceIdForPlan(plan);
-  if (!price) fail("Add the Stripe price ids before taking payment");
+  if (!price) fail("Billing not set up yet");
   const { data: agency, error: agencyError } = await session.supabase
     .from("agencies")
     .select("display_name, name, trial_ends_at")
@@ -100,12 +107,12 @@ export async function startCheckout(formData: FormData) {
   try {
     stripe = stripeClient();
   } catch {
-    fail("Add the Stripe secret key before taking payment");
+    fail("Billing not set up yet");
   }
   const billing = billingClient();
   const agencyId = session.membership.agency_id;
   const { data: existingCustomer, error: customerError } = await billing.rpc("billing_customer_id", { p_agency_id: agencyId });
-  if (customerError) fail(customerError.message);
+  if (customerError) fail(friendlyError(customerError));
   let customerId = typeof existingCustomer === "string" ? existingCustomer : "";
   if (!customerId) {
     const customer = await stripe.customers.create({
@@ -120,7 +127,7 @@ export async function startCheckout(formData: FormData) {
     if (attachError) {
       const { data: retry } = await billing.rpc("billing_customer_id", { p_agency_id: agencyId });
       customerId = typeof retry === "string" ? retry : "";
-      if (!customerId) fail(attachError.message);
+      if (!customerId) fail(friendlyError(attachError));
     } else {
       customerId = customer.id;
     }
@@ -149,13 +156,13 @@ export async function openBillingPortal() {
   const { data: customerId, error } = await billingClient().rpc("billing_customer_id", {
     p_agency_id: session.membership.agency_id,
   });
-  if (error) fail(error.message);
+  if (error) fail(friendlyError(error));
   if (typeof customerId !== "string" || !customerId) fail("Subscribe before opening the billing portal");
   let stripe;
   try {
     stripe = stripeClient();
   } catch {
-    fail("Add the Stripe secret key before opening the billing portal");
+    fail("Billing not set up yet");
   }
   const portal = await stripe.billingPortal.sessions.create({
     customer: customerId,
@@ -170,7 +177,7 @@ export async function anonymiseWorker(formData: FormData) {
   const workerId = Number(formData.get("workerId"));
   if (!workerId) fail("Choose a worker", "/agency/privacy");
   const { error } = await session.supabase.rpc("anonymise_worker", { p_worker_id: workerId });
-  if (error) fail(error.message, "/agency/privacy");
+  if (error) fail(friendlyError(error), "/agency/privacy");
   revalidatePath("/agency/privacy");
   revalidatePath("/agency/people");
   redirect("/agency/privacy?notice=Worker record anonymised. Right-to-work evidence is kept for two years after they leave.");

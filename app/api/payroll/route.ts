@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { payrollCsv } from "@/lib/domain/billing";
 import { one } from "@/lib/rows";
 import { createClient } from "@/lib/supabase/server";
+import { friendlyError } from "@/lib/errors";
 
 export async function GET() {
   const supabase = await createClient();
@@ -17,7 +18,7 @@ export async function GET() {
     .select("status, payable_minutes, pay_rate, workers(display_name, employee_number), clients(company_name), bookings(starts_at)")
     .eq("status", "admin_approved")
     .order("id");
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+  if (error) return NextResponse.json({ error: friendlyError(error) }, { status: 400 });
 
   const csv = payrollCsv((data ?? []).map((row) => ({
     status: row.status,

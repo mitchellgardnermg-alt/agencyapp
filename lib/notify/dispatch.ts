@@ -1,3 +1,4 @@
+import { friendlyError } from "@/lib/errors";
 import { deliverMessage, type OutboundMessage } from "@/lib/notify/deliver";
 import { sendEmail, sendSms } from "@/lib/notify/providers";
 import { createClient } from "@/lib/supabase/server";
@@ -46,7 +47,7 @@ export async function sendOnce(supabase: Supabase, agencyId: number, message: Ou
 
 export async function dispatchOperationalNotices(supabase: Supabase, agencyId: number) {
   const { data, error } = await supabase.rpc("list_operational_notices");
-  if (error) return error.message;
+  if (error) return friendlyError(error);
   const notices = z.array(noticeSchema).safeParse(data ?? []);
   if (!notices.success) return "Notices could not be read";
   for (const notice of notices.data) {

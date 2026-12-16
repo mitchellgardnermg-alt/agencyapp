@@ -1,6 +1,6 @@
 import { documentExpiryState } from "@/lib/domain/assignment";
 import { londonToday } from "@/lib/dates";
-import { labelStatus } from "@/lib/format";
+import { formatDate, labelStatus } from "@/lib/format";
 import { openWorkerFrame, workerProfile } from "@/lib/platform/preview";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +23,7 @@ export default async function WorkerPreviewProfile({ params }: { params: Promise
           <div className="doc" key={document.id}>
             <div className="grow">
               <b>{document.documentType === "food_hygiene_l2" ? "Food hygiene Level 2" : "Right to work"}</b>
-              <span>{labelStatus(document.status)}{document.expiresOn ? ` · expires ${document.expiresOn}` : ""}</span>
+              <span>{labelStatus(document.status)}{document.expiresOn ? ` · expires ${formatDate(document.expiresOn)}` : ""}</span>
             </div>
             {documentExpiryState(document.expiresOn, today) === "expired" && <span className="pill red">Expired</span>}
           </div>

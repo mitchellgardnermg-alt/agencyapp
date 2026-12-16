@@ -263,6 +263,57 @@ async function main() {
   if (offerRow.rows[0].status !== "declined") throw new Error(`Offer status ${offerRow.rows[0].status}`);
   if (positionStatus.rows[0].status !== "open") throw new Error(`Cascade left the position ${positionStatus.rows[0].status}`);
 
+  await expectRaise(
+    () => asUser(ownerId, () => client.query(`select public.offer_shift($1, $2, 4)`, [offerBookingId, workerId])),
+    "This worker has already had an offer for this shift",
+  );
+
+  await client.query(
+    `update public.worker_documents set checked_on = (now() at time zone 'Europe/London')::date where id = $1`,
+    [rtwId],
+  );
+  const soonBookingId = (await client.query(
+    `insert into public.bookings (agency_id, client_id, venue_id, job_role_id, status, starts_at, ends_at, break_minutes, workers_required, pay_rate, charge_rate)
+     values ($1, $2, $3, $4, 'unfilled', now() + interval '20 hours', now() + interval '28 hours', 30, 1, 12.50, 18.50) returning id`,
+    [agencyId, clientId, venueId, roleId],
+  )).rows[0].id;
+  await client.query(
+    `insert into public.availability (agency_id, worker_id, starts_at, ends_at, kind)
+     select $1, $2, starts_at - interval '1 hour', ends_at + interval '1 hour', 'available' from public.bookings where id = $3`,
+    [agencyId, workerId, soonBookingId],
+  );
+  await become(ownerId);
+  const cappedOfferId = (await client.query(`select public.offer_shift($1, $2, 72) as id`, [soonBookingId, workerId])).rows[0].id;
+  const capped = (await client.query(
+    `select o.expires_at <= b.starts_at as capped, o.expires_at > now() + interval '19 hours' as before_shift
+     from public.shift_offers o join public.bookings b on b.id = $2 where o.id = $1`,
+    [cappedOfferId, soonBookingId],
+  )).rows[0];
+  await client.query("reset role");
+  if (!capped.capped || !capped.before_shift) throw new Error("Offer expiry was not capped at the shift start");
+
+  const acceptBookingId = (await client.query(
+    `insert into public.bookings (agency_id, client_id, venue_id, job_role_id, status, starts_at, ends_at, break_minutes, workers_required, pay_rate, charge_rate)
+     values ($1, $2, $3, $4, 'unfilled', now() + interval '6 days', now() + interval '6 days 8 hours', 30, 1, 12.50, 18.50) returning id`,
+    [agencyId, clientId, venueId, roleId],
+  )).rows[0].id;
+  await client.query(
+    `insert into public.availability (agency_id, worker_id, starts_at, ends_at, kind)
+     select $1, $2, starts_at - interval '1 hour', ends_at + interval '1 hour', 'available' from public.bookings where id = $3`,
+    [agencyId, workerId, acceptBookingId],
+  );
+  await become(ownerId);
+  const acceptOfferId = (await client.query(`select public.offer_shift($1, $2, 4) as id`, [acceptBookingId, workerId])).rows[0].id;
+  await client.query("reset role");
+  await become(workerUserId);
+  const accepted = (await client.query(`select public.respond_to_shift_offer($1, 'accept') as status`, [acceptOfferId])).rows[0].status;
+  await client.query("reset role");
+  if (accepted !== "accepted") throw new Error(`Accept returned ${accepted}`);
+  const acceptedOffer = await client.query(`select status from public.shift_offers where id = $1`, [acceptOfferId]);
+  const acceptedBooking = await client.query(`select status from public.bookings where id = $1`, [acceptBookingId]);
+  if (acceptedOffer.rows[0].status !== "accepted") throw new Error(`Accepted offer status ${acceptedOffer.rows[0].status}`);
+  if (acceptedBooking.rows[0].status !== "fully_staffed") throw new Error(`Accepted booking status ${acceptedBooking.rows[0].status}`);
+
   await become(ownerId);
   const notices = (await client.query(`select public.list_operational_notices() as notices`)).rows[0].notices;
   if (!Array.isArray(notices)) throw new Error("Operational notices were not a list");
@@ -274,10 +325,33 @@ async function main() {
   if (Math.round(Number(invoice.subtotal) * 100) !== netPence) throw new Error(`Invoice net ${invoice.subtotal} did not match ${netPence} pence`);
   if (Math.round(Number(invoice.vat_amount) * 100) !== vatPence) throw new Error(`Invoice VAT ${invoice.vat_amount} did not match ${vatPence} pence`);
   if (Math.round(Number(invoice.total) * 100) !== netPence + vatPence) throw new Error(`Invoice total ${invoice.total}`);
+  const line = (await client.query(`select description from public.invoice_items where invoice_id = $1`, [invoiceId])).rows[0];
+  if (!line || line.description.includes("·") || !line.description.includes(" - ")) throw new Error(`Invoice line was not plain text: ${line?.description}`);
+  const issued = (await client.query(`select public.issue_client_invoice($1) as status`, [invoiceId])).rows[0].status;
+  if (issued !== "sent") throw new Error(`Issue returned ${issued}`);
   await client.query("reset role");
   await expectRaise(
     () => asUser(ownerId, () => client.query(`select public.raise_client_invoice($1)`, [clientId])),
     "No locked timesheets are waiting to be invoiced",
+  );
+  const zeroBookingId = (await client.query(
+    `insert into public.bookings (agency_id, client_id, venue_id, job_role_id, status, starts_at, ends_at, break_minutes, workers_required, pay_rate, charge_rate)
+     values ($1, $2, $3, $4, 'fully_staffed', now() + interval '8 days', now() + interval '8 days 4 hours', 0, 1, 12.50, 18.50) returning id`,
+    [agencyId, clientId, venueId, roleId],
+  )).rows[0].id;
+  const zeroPositionId = (await client.query(`select id from public.shift_positions where booking_id = $1 limit 1`, [zeroBookingId])).rows[0].id;
+  const zeroAttendanceId = (await client.query(
+    `insert into public.attendance_records (agency_id, shift_position_id, worker_id, status) values ($1, $2, $3, 'completed') returning id`,
+    [agencyId, zeroPositionId, workerId],
+  )).rows[0].id;
+  await client.query(
+    `insert into public.timesheets (agency_id, attendance_id, booking_id, worker_id, client_id, scheduled_minutes, worked_minutes, break_minutes, payable_minutes, pay_rate, charge_rate, status)
+     values ($1, $2, $3, $4, $5, 0, 0, 0, 0, 12.50, 18.50, 'admin_approved')`,
+    [agencyId, zeroAttendanceId, zeroBookingId, workerId, clientId],
+  );
+  await expectRaise(
+    () => asUser(ownerId, () => client.query(`select public.raise_client_invoice($1)`, [clientId])),
+    "No billable hours",
   );
   await expectRaise(
     () => asUser(clientUserId, () => client.query(`select public.raise_client_invoice($1)`, [clientId])),

@@ -1,18 +1,19 @@
-import { raiseInvoice } from "@/app/agency/actions";
+import { issueInvoice, raiseInvoice } from "@/app/agency/actions";
 import { linePence } from "@/lib/domain/money";
 import { Flash } from "@/components/flash";
 import { formatPence, formatWhen, payForMinutes } from "@/lib/format";
 import { one } from "@/lib/rows";
 import { requireRole } from "@/lib/session";
+import { must } from "@/lib/errors";
 
 export default async function FinancePage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
   const params = await searchParams;
   const session = await requireRole(["owner", "admin", "finance"]);
   const canBill = ["owner", "admin", "finance"].includes(session.membership.role);
   const [{ data: timesheets }, { data: clients }, { data: invoices }] = await Promise.all([
-    session.supabase.from("timesheets").select("id, payable_minutes, pay_rate, charge_rate, workers(display_name), clients(company_name), bookings(starts_at)").eq("agency_id", session.membership.agency_id).eq("status", "admin_approved").order("id", { ascending: false }),
-    session.supabase.from("clients").select("id, company_name").eq("agency_id", session.membership.agency_id).order("company_name"),
-    session.supabase.from("invoices").select("id, invoice_number, total, status, clients(company_name)").eq("agency_id", session.membership.agency_id).order("id", { ascending: false }),
+    must(session.supabase.from("timesheets").select("id, payable_minutes, pay_rate, charge_rate, workers(display_name), clients(company_name), bookings(starts_at)").eq("agency_id", session.membership.agency_id).eq("status", "admin_approved").order("id", { ascending: false })),
+    must(session.supabase.from("clients").select("id, company_name").eq("agency_id", session.membership.agency_id).order("company_name")),
+    must(session.supabase.from("invoices").select("id, invoice_number, total, status, clients(company_name)").eq("agency_id", session.membership.agency_id).order("id", { ascending: false })),
   ]);
   const rows = timesheets ?? [];
   const wages = rows.reduce((sum, row) => sum + linePence(row.payable_minutes, Number(row.pay_rate)), 0);
@@ -39,6 +40,12 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
           <div className="invoice" key={invoice.id}>
             <div className="grow"><b>{invoice.invoice_number}</b><span>{one(invoice.clients)?.company_name} · {invoice.status}</span></div>
             <strong>{formatPence(Math.round(Number(invoice.total) * 100))}</strong>
+            {canBill && invoice.status === "draft" && (
+              <form action={issueInvoice}>
+                <input type="hidden" name="invoiceId" value={invoice.id} />
+                <button className="rowbtn" type="submit">Issue to client</button>
+              </form>
+            )}
             <a href={`/api/invoices/${invoice.id}`}>PDF</a>
           </div>
         ))}

@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { friendlyError } from "@/lib/errors";
 
 export function siteUrl(): string {
   const configured = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "");
@@ -30,5 +31,5 @@ export async function sendMagicLink(email: string, nextPath: string): Promise<st
       shouldCreateUser: true,
     },
   });
-  return error ? error.message : null;
+  return error ? friendlyError(error) : null;
 }

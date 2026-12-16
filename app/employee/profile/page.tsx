@@ -3,8 +3,9 @@ import { DocumentForm } from "@/components/document-form";
 import { Flash } from "@/components/flash";
 import { documentExpiryState } from "@/lib/domain/assignment";
 import { londonToday } from "@/lib/dates";
-import { labelStatus } from "@/lib/format";
+import { formatDate, labelStatus } from "@/lib/format";
 import { requireRole } from "@/lib/session";
+import { must } from "@/lib/errors";
 
 export default async function ProfilePage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
   const params = await searchParams;
@@ -12,8 +13,8 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
   const workerId = session.membership.worker_id;
   if (!workerId) return <p className="form-error">This sign-in is not linked to a worker record yet.</p>;
   const [{ data: worker }, { data: documents }] = await Promise.all([
-    session.supabase.from("workers").select("display_name, email, phone, right_to_work_status").eq("id", workerId).maybeSingle(),
-    session.supabase.from("worker_documents").select("id, document_type, status, expires_on, checked_on").eq("worker_id", workerId).order("created_at", { ascending: false }),
+    must(session.supabase.from("workers").select("display_name, email, phone, right_to_work_status").eq("id", workerId).maybeSingle()),
+    must(session.supabase.from("worker_documents").select("id, document_type, status, expires_on, checked_on").eq("worker_id", workerId).order("created_at", { ascending: false })),
   ]);
   const today = londonToday();
 
@@ -29,7 +30,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
           <div className="doc" key={document.id}>
             <div className="grow">
               <b>{document.document_type === "food_hygiene_l2" ? "Food hygiene Level 2" : "Right to work"}</b>
-              <span>{labelStatus(document.status)}{document.expires_on ? ` · expires ${document.expires_on}` : ""}</span>
+              <span>{labelStatus(document.status)}{document.expires_on ? ` · expires ${formatDate(document.expires_on)}` : ""}</span>
             </div>
             {documentExpiryState(document.expires_on, today) === "expired" && <span className="pill red">Expired</span>}
           </div>
@@ -39,7 +40,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
       <div className="card">
         <h3>Your data</h3>
         <p>You can download a copy of the details this agency holds, or ask them to anonymise your record. Right-to-work evidence is kept for your employment and for two years after you leave.</p>
-        <p><a className="secondary" href="/api/privacy/export">Download my data</a></p>
+        <form action="/api/privacy/export" method="post"><button className="secondary" type="submit">Download my data</button></form>
         <form action={requestErasure} className="form">
           <label className="wide2">Note for the agency<textarea name="note" placeholder="Optional" /></label>
           <div className="modalfoot wide2"><button className="secondary" type="submit">Request deletion</button></div>

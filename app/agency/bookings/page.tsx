@@ -5,16 +5,17 @@ import { Flash } from "@/components/flash";
 import { formatPounds, formatWhen, labelStatus } from "@/lib/format";
 import { one } from "@/lib/rows";
 import { requireRole, SCHEDULER_ROLES, STAFF_ROLES } from "@/lib/session";
+import { must } from "@/lib/errors";
 
 export default async function BookingsPage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
   const params = await searchParams;
   const session = await requireRole(STAFF_ROLES);
   const agencyId = session.membership.agency_id;
   const [bookings, clients, venues, roles] = await Promise.all([
-    session.supabase.from("bookings").select("id, starts_at, ends_at, status, workers_required, pay_rate, charge_rate, clients(company_name), venues(name), job_roles(name), shift_positions(status)").eq("agency_id", agencyId).order("starts_at", { ascending: false }).limit(50),
-    session.supabase.from("clients").select("id, company_name").eq("agency_id", agencyId).eq("status", "active").order("company_name"),
-    session.supabase.from("venues").select("id, client_id, name").eq("agency_id", agencyId).order("name"),
-    session.supabase.from("job_roles").select("id, name").eq("agency_id", agencyId).eq("active", true).order("name"),
+    must(session.supabase.from("bookings").select("id, starts_at, ends_at, status, workers_required, pay_rate, charge_rate, clients(company_name), venues(name), job_roles(name), shift_positions(status)").eq("agency_id", agencyId).order("starts_at", { ascending: false }).limit(50)),
+    must(session.supabase.from("clients").select("id, company_name").eq("agency_id", agencyId).eq("status", "active").order("company_name")),
+    must(session.supabase.from("venues").select("id, client_id, name").eq("agency_id", agencyId).order("name")),
+    must(session.supabase.from("job_roles").select("id, name").eq("agency_id", agencyId).eq("active", true).order("name")),
   ]);
   const canCreate = (SCHEDULER_ROLES as readonly string[]).includes(session.membership.role);
 

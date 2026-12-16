@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { addDays, londonToday, zonedWallTimeToUtc } from "@/lib/dates";
 import { documentExpiryState } from "@/lib/domain/assignment";
-import { formatWhen, labelStatus } from "@/lib/format";
+import { formatDate, formatWhen, labelStatus } from "@/lib/format";
 import { one } from "@/lib/rows";
 import { dispatchOperationalNotices } from "@/lib/notify/dispatch";
 import { requireRole, STAFF_ROLES } from "@/lib/session";
+import { must } from "@/lib/errors";
 
 export default async function DashboardPage() {
   const session = await requireRole(STAFF_ROLES);
@@ -13,12 +14,12 @@ export default async function DashboardPage() {
   const end = zonedWallTimeToUtc(addDays(today, 1), "00:00").toISOString();
   const agencyId = session.membership.agency_id;
   const [todayBookings, openPositions, clockedIn, waiting, expiring, upcoming] = await Promise.all([
-    session.supabase.from("bookings").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).gte("starts_at", start).lt("starts_at", end).neq("status", "cancelled"),
-    session.supabase.from("shift_positions").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).in("status", ["open", "offered"]),
-    session.supabase.from("attendance_records").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).eq("status", "clocked_in"),
-    session.supabase.from("timesheets").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).in("status", ["worker_submitted", "client_approved", "client_disputed"]),
-    session.supabase.from("worker_documents").select("id, document_type, expires_on, workers(display_name)").eq("agency_id", agencyId).eq("status", "verified").not("expires_on", "is", null).lte("expires_on", addDays(today, 30)).order("expires_on"),
-    session.supabase.from("bookings").select("id, starts_at, ends_at, status, workers_required, clients(company_name), venues(name), job_roles(name), shift_positions(status)").eq("agency_id", agencyId).gte("starts_at", new Date().toISOString()).neq("status", "cancelled").order("starts_at").limit(6),
+    must(session.supabase.from("bookings").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).gte("starts_at", start).lt("starts_at", end).neq("status", "cancelled")),
+    must(session.supabase.from("shift_positions").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).in("status", ["open", "offered"])),
+    must(session.supabase.from("attendance_records").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).eq("status", "clocked_in")),
+    must(session.supabase.from("timesheets").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).in("status", ["worker_submitted", "client_approved", "client_disputed"])),
+    must(session.supabase.from("worker_documents").select("id, document_type, expires_on, workers(display_name)").eq("agency_id", agencyId).eq("status", "verified").not("expires_on", "is", null).lte("expires_on", addDays(today, 30)).order("expires_on")),
+    must(session.supabase.from("bookings").select("id, starts_at, ends_at, status, workers_required, clients(company_name), venues(name), job_roles(name), shift_positions(status)").eq("agency_id", agencyId).gte("starts_at", new Date().toISOString()).neq("status", "cancelled").order("starts_at").limit(6)),
   ]);
 
   const noticeError = await dispatchOperationalNotices(session.supabase, agencyId).catch(() => "Notices could not be sent");
@@ -72,7 +73,7 @@ export default async function DashboardPage() {
             <div className="alert" key={document.id}>
               <div className="grow">
                 <b>{one(document.workers)?.display_name ?? "Worker"}</b>
-                <span>{documentLabel(document.document_type)} · {document.expires_on}</span>
+                <span>{documentLabel(document.document_type)} · {formatDate(document.expires_on)}</span>
               </div>
               <span className={`pill ${documentExpiryState(document.expires_on, today) === "expired" ? "red" : "amber"}`}>
                 {documentExpiryState(document.expires_on, today) === "expired" ? "Expired" : "Due soon"}

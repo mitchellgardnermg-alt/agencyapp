@@ -1,25 +1,24 @@
 import { createRole } from "@/app/agency/actions";
 import { inviteStaff, openBillingPortal, startCheckout, updateBranding } from "@/app/agency/account-actions";
-import { signOut } from "@/app/auth/login/actions";
 import { Flash } from "@/components/flash";
+import { formatDate } from "@/lib/format";
 import { PLANS, priceIdForPlan, agencyAccess } from "@/lib/domain/plans";
 import { ADMIN_ROLES, requireRole, STAFF_ROLES } from "@/lib/session";
+import { must } from "@/lib/errors";
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
   const params = await searchParams;
   const session = await requireRole(STAFF_ROLES);
   const [{ data: agency }, { data: profile }, { data: roles }, { count: seats }] = await Promise.all([
-    session.supabase.from("agencies").select("name, display_name, email_from_name, brand_color, timezone, currency, vat_rate, billing_status, billing_plan, trial_ends_at, billing_alert, current_period_end").eq("id", session.membership.agency_id).single(),
-    session.supabase.from("profiles").select("full_name, email").eq("id", session.user.id).single(),
-    session.supabase.from("job_roles").select("id, name, active").eq("agency_id", session.membership.agency_id).order("name"),
-    session.supabase.from("agency_memberships").select("id", { count: "exact", head: true }).eq("agency_id", session.membership.agency_id).eq("status", "active").in("role", ["owner", "admin", "scheduler", "finance"]),
+    must(session.supabase.from("agencies").select("name, display_name, email_from_name, brand_color, timezone, currency, vat_rate, address, vat_number, billing_status, billing_plan, trial_ends_at, billing_alert, current_period_end").eq("id", session.membership.agency_id).single()),
+    must(session.supabase.from("profiles").select("full_name, email").eq("id", session.user.id).single()),
+    must(session.supabase.from("job_roles").select("id, name, active").eq("agency_id", session.membership.agency_id).order("name")),
+    must(session.supabase.from("agency_memberships").select("id", { count: "exact", head: true }).eq("agency_id", session.membership.agency_id).eq("status", "active").in("role", ["owner", "admin", "scheduler", "finance"])),
   ]);
   const canEdit = (ADMIN_ROLES as readonly string[]).includes(session.membership.role);
   const isOwner = session.membership.role === "owner";
   const access = agencyAccess({ status: agency?.billing_status, plan: agency?.billing_plan, trialEndsAt: agency?.trial_ends_at });
-  const trialLabel = agency?.trial_ends_at
-    ? new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "Europe/London" }).format(new Date(agency.trial_ends_at))
-    : null;
+  const trialLabel = formatDate(agency?.trial_ends_at);
 
   return (
     <>
@@ -30,7 +29,6 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <p>{session.membership.role} · {agency?.timezone} · {agency?.currency} · VAT {agency?.vat_rate}%</p>
         <p>Billing is {agency?.billing_status}{agency?.billing_plan ? ` on ${agency.billing_plan}` : ""}{trialLabel ? ` · trial ends ${trialLabel}` : ""}. Recruiter seats in use: {seats ?? 0}{access.plan ? ` of ${access.limits.recruiterSeats}` : ""}.</p>
         {agency?.billing_alert && <p className="form-error">{agency.billing_alert}</p>}
-        <form action={signOut}><button className="secondary" type="submit">Sign out</button></form>
       </div>
 
       {isOwner && (
@@ -50,7 +48,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               </form>
             ))}
           </div>
-          {!priceIdForPlan("starter") && <p>Add STRIPE_PRICE_STARTER, STRIPE_PRICE_GROWTH and STRIPE_PRICE_PRO before the buttons will start Checkout.</p>}
+          {!priceIdForPlan("starter") && <p>Billing not set up yet.</p>}
           <form action={openBillingPortal}><button className="secondary" type="submit">Open billing portal</button></form>
         </div>
       )}
@@ -62,6 +60,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <label>Email sender name<input name="emailFromName" required defaultValue={agency?.email_from_name || agency?.display_name || agency?.name || ""} /></label>
           <label>Brand colour<input name="brandColor" type="color" defaultValue={agency?.brand_color || "#2563eb"} /></label>
           <label>Logo<input name="logo" type="file" accept="image/png,image/jpeg,image/webp" /></label>
+          <label className="wide2">Invoice address<textarea name="address" defaultValue={agency?.address || ""} placeholder="Printed on client invoices" /></label>
+          <label>VAT number<input name="vatNumber" defaultValue={agency?.vat_number || ""} placeholder="GB123456789" /></label>
           <div className="modalfoot wide2"><button className="primary" type="submit">Save branding</button></div>
         </form>
       )}

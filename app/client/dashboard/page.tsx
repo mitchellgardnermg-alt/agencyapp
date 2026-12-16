@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { friendlyError } from "@/lib/errors";
 import { formatWhen, labelStatus } from "@/lib/format";
 import { requireRole } from "@/lib/session";
 import { clientBookingSchema } from "@/lib/workspace";
@@ -11,7 +12,7 @@ export default async function ClientHome() {
   const upcoming = (bookings.success ? bookings.data : []).filter((booking) => new Date(booking.startsAt) >= new Date()).slice(0, 5);
   return (
     <>
-      {error && <p className="form-error">{error.message}</p>}
+      {error && <p className="form-error">{friendlyError(error)}</p>}
       <div className="intro"><div><h2>Your cover</h2><p>Bookings placed by the agency, and the people assigned to them.</p></div><Link className="secondary" href="/client/timesheets">Approve hours</Link></div>
       <div className="card">
         {upcoming.length === 0 && <p>No upcoming bookings.</p>}
