@@ -1,10 +1,12 @@
 export type InvoicePdf = {
   agencyName: string;
+  agencyAddress?: string | null;
+  vatNumber?: string | null;
   clientName: string;
   invoiceNumber: string;
   issueDate: string;
   dueDate: string;
-  lines: { description: string; amount: string }[];
+  lines: { description: string; amount: string; detail?: string }[];
   net: string;
   vat: string;
   vatPercent: string;
@@ -14,11 +16,13 @@ export type InvoicePdf = {
 export function invoicePdf(document: InvoicePdf): Uint8Array {
   const rows = [
     document.agencyName,
+    ...(document.agencyAddress ? [document.agencyAddress] : []),
+    ...(document.vatNumber ? [`VAT number ${document.vatNumber}`] : []),
     `Invoice ${document.invoiceNumber}`,
     `Bill to ${document.clientName}`,
     `Issued ${document.issueDate}  Due ${document.dueDate}`,
     "",
-    ...document.lines.map((line) => `${line.description}    ${line.amount}`),
+    ...document.lines.flatMap((line) => [`${line.description}    ${line.amount}`, ...(line.detail ? [line.detail] : [])]),
     "",
     `Net ${document.net}`,
     `VAT ${document.vatPercent}% ${document.vat}`,
@@ -54,5 +58,13 @@ export function invoicePdf(document: InvoicePdf): Uint8Array {
 }
 
 function pdfText(value: string): string {
-  return value.replace(/[^\x20-\x7e]/g, "?").replaceAll("\\", "\\\\").replaceAll("(", "\\(").replaceAll(")", "\\)");
+  return value
+    .replaceAll("·", "-")
+    .replaceAll("–", "-")
+    .replaceAll("—", "-")
+    .replaceAll("×", "x")
+    .replace(/[^\x20-\x7e]/g, "?")
+    .replaceAll("\\", "\\\\")
+    .replaceAll("(", "\\(")
+    .replaceAll(")", "\\)");
 }

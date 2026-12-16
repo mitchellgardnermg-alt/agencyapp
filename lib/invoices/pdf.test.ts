@@ -21,4 +21,27 @@ describe("invoice PDF", () => {
     expect(text).toContain("VAT 20%");
     expect(text).toContain("GBP 166.50");
   });
+
+  it("keeps a middle dot as a hyphen and prints hours times rate", () => {
+    const bytes = invoicePdf({
+      agencyName: "Harbour Hospitality",
+      agencyAddress: "1 Quay Street, London",
+      vatNumber: "GB123456789",
+      clientName: "River Kitchen",
+      invoiceNumber: "INV-00002",
+      issueDate: "16 Dec 2026",
+      dueDate: "30 Dec 2026",
+      lines: [{ description: "Test Worker · 2026-12-16 17:20", amount: "GBP 46.25", detail: "2.50 h x GBP 18.50" }],
+      net: "GBP 46.25",
+      vat: "GBP 9.25",
+      vatPercent: "20",
+      gross: "GBP 55.50",
+    });
+    const text = new TextDecoder().decode(bytes);
+    expect(text).toContain("Test Worker - 2026-12-16 17:20");
+    expect(text).not.toContain("?");
+    expect(text).toContain("2.50 h x GBP 18.50");
+    expect(text).toContain("1 Quay Street, London");
+    expect(text).toContain("VAT number GB123456789");
+  });
 });

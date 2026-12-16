@@ -1,13 +1,14 @@
 import { PortalShell } from "@/components/portal-shell";
 import { requireRole } from "@/lib/session";
+import { must } from "@/lib/errors";
 
 export const dynamic = "force-dynamic";
 
 export default async function EmployeeLayout({ children }: { children: React.ReactNode }) {
   const session = await requireRole(["worker"]);
   const [{ data: agency }, { data: profile }] = await Promise.all([
-    session.supabase.from("agencies").select("name, display_name, brand_color, logo_path").eq("id", session.membership.agency_id).single(),
-    session.supabase.from("profiles").select("full_name, email").eq("id", session.user.id).single(),
+    must(session.supabase.from("agencies").select("name, display_name, brand_color, logo_path").eq("id", session.membership.agency_id).single()),
+    must(session.supabase.from("profiles").select("full_name, email").eq("id", session.user.id).single()),
   ]);
   let logoUrl: string | null = null;
   if (agency?.logo_path) {

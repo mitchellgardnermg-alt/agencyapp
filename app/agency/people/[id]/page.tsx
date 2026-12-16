@@ -5,18 +5,19 @@ import { DocumentForm } from "@/components/document-form";
 import { Flash } from "@/components/flash";
 import { documentExpiryState } from "@/lib/domain/assignment";
 import { londonToday } from "@/lib/dates";
-import { labelStatus } from "@/lib/format";
+import { formatDate, labelStatus } from "@/lib/format";
 import { one } from "@/lib/rows";
 import { requireRole, SCHEDULER_ROLES, STAFF_ROLES } from "@/lib/session";
+import { must } from "@/lib/errors";
 
 export default async function WorkerPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; notice?: string }> }) {
   const { id } = await params;
   const query = await searchParams;
   const session = await requireRole(STAFF_ROLES);
   const workerId = Number(id);
-  const { data: worker } = await session.supabase.from("workers").select("id, display_name, email, phone, status, right_to_work_status, employee_number, preferred_locations, worker_roles(pay_rate, job_roles(name))").eq("id", workerId).eq("agency_id", session.membership.agency_id).maybeSingle();
+  const { data: worker } = await must(session.supabase.from("workers").select("id, display_name, email, phone, status, right_to_work_status, employee_number, preferred_locations, worker_roles(pay_rate, job_roles(name))").eq("id", workerId).eq("agency_id", session.membership.agency_id).maybeSingle());
   if (!worker) notFound();
-  const { data: documents } = await session.supabase.from("worker_documents").select("id, document_type, status, share_code, checked_on, expires_on, storage_path, created_at").eq("worker_id", worker.id).order("created_at", { ascending: false });
+  const { data: documents } = await must(session.supabase.from("worker_documents").select("id, document_type, status, share_code, checked_on, expires_on, storage_path, created_at").eq("worker_id", worker.id).order("created_at", { ascending: false }));
   const today = londonToday();
   const canReview = (SCHEDULER_ROLES as readonly string[]).includes(session.membership.role);
   const canInvite = (SCHEDULER_ROLES as readonly string[]).includes(session.membership.role);
@@ -54,7 +55,7 @@ export default async function WorkerPage({ params, searchParams }: { params: Pro
                 <span>
                   {labelStatus(document.status)}
                   {document.checked_on ? ` · checked ${document.checked_on}` : ""}
-                  {document.expires_on ? ` · expires ${document.expires_on}` : ""}
+                  {document.expires_on ? ` · expires ${formatDate(document.expires_on)}` : ""}
                   {document.share_code ? " · share code on file" : ""}
                 </span>
               </div>

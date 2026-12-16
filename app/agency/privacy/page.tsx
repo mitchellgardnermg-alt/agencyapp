@@ -2,13 +2,14 @@ import { anonymiseWorker } from "@/app/agency/account-actions";
 import { Flash } from "@/components/flash";
 import { one } from "@/lib/rows";
 import { ADMIN_ROLES, requireRole } from "@/lib/session";
+import { must } from "@/lib/errors";
 
 export default async function PrivacyPage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
   const params = await searchParams;
   const session = await requireRole(ADMIN_ROLES);
   const [{ data: requests }, { data: workers }] = await Promise.all([
-    session.supabase.from("privacy_requests").select("id, kind, status, note, created_at, workers(display_name)").eq("agency_id", session.membership.agency_id).order("created_at", { ascending: false }).limit(50),
-    session.supabase.from("workers").select("id, display_name, status, left_on").eq("agency_id", session.membership.agency_id).order("display_name"),
+    must(session.supabase.from("privacy_requests").select("id, kind, status, note, created_at, workers(display_name)").eq("agency_id", session.membership.agency_id).order("created_at", { ascending: false }).limit(50)),
+    must(session.supabase.from("workers").select("id, display_name, status, left_on").eq("agency_id", session.membership.agency_id).order("display_name")),
   ]);
 
   return (

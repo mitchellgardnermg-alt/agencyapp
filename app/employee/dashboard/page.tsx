@@ -1,9 +1,11 @@
 import { ClockPanel } from "@/components/clock-panel";
+import { Flash } from "@/components/flash";
 import { formatPounds } from "@/lib/format";
 import { requireRole } from "@/lib/session";
 import { loadWorkspace } from "@/lib/workspace";
 
-export default async function EmployeeHome() {
+export default async function EmployeeHome({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
+  const params = await searchParams;
   const session = await requireRole(["worker"]);
   const { workspace, error } = await loadWorkspace(session.supabase);
   const shifts = workspace?.shifts ?? [];
@@ -11,6 +13,7 @@ export default async function EmployeeHome() {
 
   return (
     <>
+      <Flash error={params.error} notice={params.notice} />
       {error && <p className="form-error">{error}</p>}
       <div className="intro"><div><h2>Your next shift</h2><p>Clock in when you arrive. Clock out when you leave. The break on the booking is deducted before the client sees the hours.</p></div></div>
       <ClockPanel shift={next} />

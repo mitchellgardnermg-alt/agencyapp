@@ -63,7 +63,11 @@ export function ClockPanel({ shift }: { shift: ClockShift | null }) {
       setMessage(body.error || "Clock action failed");
       return;
     }
-    setMessage(clocked ? "Clock-out saved. The timesheet is with the client." : "Clock-in saved.");
+    if (clocked) {
+      router.replace(`/employee/dashboard?notice=${encodeURIComponent("Clock-out saved. The timesheet is with the client.")}`);
+      return;
+    }
+    setMessage("Clock-in saved.");
     router.refresh();
   }
 

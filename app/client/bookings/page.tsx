@@ -1,3 +1,4 @@
+import { friendlyError } from "@/lib/errors";
 import { formatPounds, formatWhen, labelStatus } from "@/lib/format";
 import { requireRole } from "@/lib/session";
 import { clientBookingSchema } from "@/lib/workspace";
@@ -10,7 +11,7 @@ export default async function ClientBookingsPage() {
   const rows = bookings.success ? bookings.data : [];
   return (
     <>
-      {error && <p className="form-error">{error.message}</p>}
+      {error && <p className="form-error">{friendlyError(error)}</p>}
       {!bookings.success && <p className="form-error">Bookings could not be read.</p>}
       <div className="intro"><div><h2>Bookings</h2><p>Charge rates are what your venue is billed per hour after the break is removed.</p></div></div>
       <div className="card">

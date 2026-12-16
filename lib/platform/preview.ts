@@ -4,6 +4,7 @@ import { homeForRole } from "@/lib/paths";
 import { isPlatformAdmin, positiveId } from "@/lib/platform/creator";
 import { requireUser } from "@/lib/session";
 import { createServiceClient } from "@/lib/supabase/service";
+import { must } from "@/lib/errors";
 
 const AUDIT_FAILURE = "This view was not opened because it could not be written to the audit log.";
 const CONFIG_FAILURE = "Creator view needs the Supabase service role key on the server.";
@@ -47,9 +48,9 @@ export async function loadCreatorDirectory(): Promise<{ error: string | null; ag
   const auditError = await recordView(admin, actorId, null, "platform", "directory", "directory");
   if (auditError) return { error: auditError, agencies: [] };
   const [agencies, workers, clients] = await Promise.all([
-    admin.from("agencies").select("id, name, display_name").order("name"),
-    admin.from("workers").select("id, display_name, status, agency_id").order("display_name"),
-    admin.from("clients").select("id, company_name, status, agency_id").order("company_name"),
+    must(admin.from("agencies").select("id, name, display_name").order("name")),
+    must(admin.from("workers").select("id, display_name, status, agency_id").order("display_name")),
+    must(admin.from("clients").select("id, company_name, status, agency_id").order("company_name")),
   ]);
   if (agencies.error || workers.error || clients.error) return { error: "The directory could not be read.", agencies: [] };
   const rows = (agencies.data ?? []).map((agency) => ({
@@ -72,7 +73,7 @@ export async function loadCreatorDirectory(): Promise<{ error: string | null; ag
 type AgencyBrand = { id: number; name: string; brandColor: string | null; logoUrl: string | null };
 
 async function agencyBrand(admin: Admin, agencyId: number): Promise<AgencyBrand | null> {
-  const { data } = await admin.from("agencies").select("id, name, display_name, brand_color, logo_path").eq("id", agencyId).maybeSingle();
+  const { data } = await must(admin.from("agencies").select("id, name, display_name, brand_color, logo_path").eq("id", agencyId).maybeSingle());
   if (!data) return null;
   let logoUrl: string | null = null;
   if (data.logo_path) {
@@ -97,7 +98,7 @@ export const openWorkerFrame = cache(async (rawId: string): Promise<{ status: "m
   if (!id) return { status: "missing" };
   const admin = service();
   if (!admin) return { status: "blocked", message: CONFIG_FAILURE };
-  const { data: worker } = await admin.from("workers").select("id, display_name, status, agency_id").eq("id", id).maybeSingle();
+  const { data: worker } = await must(admin.from("workers").select("id, display_name, status, agency_id").eq("id", id).maybeSingle());
   if (!worker) return { status: "missing" };
   const auditError = await recordView(admin, session.user.id, Number(worker.agency_id), "worker", String(worker.id), "worker");
   if (auditError) return { status: "blocked", message: auditError };
@@ -124,7 +125,7 @@ export const openClientFrame = cache(async (rawId: string): Promise<{ status: "m
   if (!id) return { status: "missing" };
   const admin = service();
   if (!admin) return { status: "blocked", message: CONFIG_FAILURE };
-  const { data: client } = await admin.from("clients").select("id, company_name, status, agency_id").eq("id", id).maybeSingle();
+  const { data: client } = await must(admin.from("clients").select("id, company_name, status, agency_id").eq("id", id).maybeSingle());
   if (!client) return { status: "missing" };
   const auditError = await recordView(admin, session.user.id, Number(client.agency_id), "client", String(client.id), "client");
   if (auditError) return { status: "blocked", message: auditError };
@@ -151,7 +152,7 @@ export type PreviewShift = {
 
 async function lookup<T extends { id: number }>(admin: Admin, table: "clients" | "venues" | "job_roles" | "workers", ids: number[], columns: string) {
   if (ids.length === 0) return [] as T[];
-  const { data } = await admin.from(table).select(columns).in("id", ids);
+  const { data } = await must(admin.from(table).select(columns).in("id", ids));
   return (data ?? []) as unknown as T[];
 }
 
@@ -159,17 +160,17 @@ export async function workerShifts(workerId: number): Promise<PreviewShift[]> {
   await requireCreator();
   const admin = service();
   if (!admin) return [];
-  const { data: positions } = await admin.from("shift_positions").select("id, pay_rate, booking_id").eq("assigned_worker_id", workerId).in("status", ["assigned", "completed"]);
+  const { data: positions } = await must(admin.from("shift_positions").select("id, pay_rate, booking_id").eq("assigned_worker_id", workerId).in("status", ["assigned", "completed"]));
   const list = positions ?? [];
   const bookingIds = [...new Set(list.map((row) => Number(row.booking_id)))];
   if (bookingIds.length === 0) return [];
-  const { data: bookings } = await admin.from("bookings").select("id, starts_at, ends_at, pay_rate, uniform_requirements, client_id, venue_id, job_role_id").in("id", bookingIds);
+  const { data: bookings } = await must(admin.from("bookings").select("id, starts_at, ends_at, pay_rate, uniform_requirements, client_id, venue_id, job_role_id").in("id", bookingIds));
   const bookingRows = bookings ?? [];
   const [clients, venues, roles, attendance] = await Promise.all([
     lookup<{ id: number; company_name: string }>(admin, "clients", bookingRows.map((row) => Number(row.client_id)), "id, company_name"),
     lookup<{ id: number; name: string; address: { line1?: string } | null; uniform_requirements: string | null }>(admin, "venues", bookingRows.map((row) => Number(row.venue_id)), "id, name, address, uniform_requirements"),
     lookup<{ id: number; name: string }>(admin, "job_roles", bookingRows.map((row) => Number(row.job_role_id)), "id, name"),
-    admin.from("attendance_records").select("shift_position_id, status").in("shift_position_id", list.map((row) => row.id)),
+    must(admin.from("attendance_records").select("shift_position_id, status").in("shift_position_id", list.map((row) => row.id))),
   ]);
   const clientName = new Map(clients.map((row) => [row.id, row.company_name]));
   const venueById = new Map(venues.map((row) => [row.id, row]));
@@ -212,18 +213,18 @@ export async function workerOffers(workerId: number): Promise<PreviewOffer[]> {
   const admin = service();
   if (!admin) return [];
   const since = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
-  const { data: offers } = await admin.from("shift_offers").select("id, status, expires_at, shift_position_id").eq("worker_id", workerId).in("status", ["pending", "accepted", "declined", "expired"]).gt("offered_at", since);
+  const { data: offers } = await must(admin.from("shift_offers").select("id, status, expires_at, shift_position_id").eq("worker_id", workerId).in("status", ["pending", "accepted", "declined", "expired"]).gt("offered_at", since));
   const list = offers ?? [];
   if (list.length === 0) return [];
-  const { data: positions } = await admin.from("shift_positions").select("id, pay_rate, booking_id").in("id", list.map((row) => row.shift_position_id));
+  const { data: positions } = await must(admin.from("shift_positions").select("id, pay_rate, booking_id").in("id", list.map((row) => row.shift_position_id)));
   const positionRows = positions ?? [];
-  const { data: bookings } = await admin.from("bookings").select("id, starts_at, ends_at, pay_rate, client_id, venue_id, job_role_id").in("id", positionRows.map((row) => row.booking_id));
+  const { data: bookings } = await must(admin.from("bookings").select("id, starts_at, ends_at, pay_rate, client_id, venue_id, job_role_id").in("id", positionRows.map((row) => row.booking_id)));
   const bookingRows = bookings ?? [];
   const [clients, venues, roles, workerRoles] = await Promise.all([
     lookup<{ id: number; company_name: string }>(admin, "clients", bookingRows.map((row) => Number(row.client_id)), "id, company_name"),
     lookup<{ id: number; name: string }>(admin, "venues", bookingRows.map((row) => Number(row.venue_id)), "id, name"),
     lookup<{ id: number; name: string }>(admin, "job_roles", bookingRows.map((row) => Number(row.job_role_id)), "id, name"),
-    admin.from("worker_roles").select("job_role_id, pay_rate").eq("worker_id", workerId),
+    must(admin.from("worker_roles").select("job_role_id, pay_rate").eq("worker_id", workerId)),
   ]);
   const positionById = new Map(positionRows.map((row) => [Number(row.id), row]));
   const bookingById = new Map(bookingRows.map((row) => [Number(row.id), row]));
@@ -255,7 +256,7 @@ export async function workerWindows(workerId: number): Promise<PreviewWindow[]> 
   await requireCreator();
   const admin = service();
   if (!admin) return [];
-  const { data } = await admin.from("availability").select("id, starts_at, ends_at, kind, notes").eq("worker_id", workerId).order("starts_at");
+  const { data } = await must(admin.from("availability").select("id, starts_at, ends_at, kind, notes").eq("worker_id", workerId).order("starts_at"));
   return (data ?? []).map((row) => ({ id: Number(row.id), startsAt: row.starts_at, endsAt: row.ends_at, kind: row.kind, notes: row.notes }));
 }
 
@@ -265,10 +266,10 @@ export async function workerEarnings(workerId: number): Promise<PreviewEarning[]
   await requireCreator();
   const admin = service();
   if (!admin) return [];
-  const { data: sheets } = await admin.from("timesheets").select("id, status, payable_minutes, pay_rate, booking_id").eq("worker_id", workerId);
+  const { data: sheets } = await must(admin.from("timesheets").select("id, status, payable_minutes, pay_rate, booking_id").eq("worker_id", workerId));
   const list = sheets ?? [];
   if (list.length === 0) return [];
-  const { data: bookings } = await admin.from("bookings").select("id, starts_at, client_id, venue_id").in("id", list.map((row) => row.booking_id));
+  const { data: bookings } = await must(admin.from("bookings").select("id, starts_at, client_id, venue_id").in("id", list.map((row) => row.booking_id)));
   const bookingRows = bookings ?? [];
   const [clients, venues] = await Promise.all([
     lookup<{ id: number; company_name: string }>(admin, "clients", bookingRows.map((row) => Number(row.client_id)), "id, company_name"),
@@ -300,8 +301,8 @@ export async function workerProfile(workerId: number): Promise<WorkerProfile | n
   const admin = service();
   if (!admin) return null;
   const [{ data: worker }, { data: documents }] = await Promise.all([
-    admin.from("workers").select("display_name, email, phone, right_to_work_status").eq("id", workerId).maybeSingle(),
-    admin.from("worker_documents").select("id, document_type, status, expires_on").eq("worker_id", workerId).order("id", { ascending: false }),
+    must(admin.from("workers").select("display_name, email, phone, right_to_work_status").eq("id", workerId).maybeSingle()),
+    must(admin.from("worker_documents").select("id, document_type, status, expires_on").eq("worker_id", workerId).order("id", { ascending: false })),
   ]);
   if (!worker) return null;
   return {
@@ -335,13 +336,13 @@ export async function clientBookings(clientId: number): Promise<PreviewBooking[]
   await requireCreator();
   const admin = service();
   if (!admin) return [];
-  const { data: bookings } = await admin.from("bookings").select("id, status, starts_at, ends_at, workers_required, charge_rate, job_role_id, venue_id").eq("client_id", clientId).neq("status", "cancelled").order("starts_at");
+  const { data: bookings } = await must(admin.from("bookings").select("id, status, starts_at, ends_at, workers_required, charge_rate, job_role_id, venue_id").eq("client_id", clientId).neq("status", "cancelled").order("starts_at"));
   const list = bookings ?? [];
   if (list.length === 0) return [];
   const [roles, venues, positions] = await Promise.all([
     lookup<{ id: number; name: string }>(admin, "job_roles", list.map((row) => Number(row.job_role_id)), "id, name"),
     lookup<{ id: number; name: string }>(admin, "venues", list.map((row) => Number(row.venue_id)), "id, name"),
-    admin.from("shift_positions").select("booking_id, status, assigned_worker_id").in("booking_id", list.map((row) => row.id)),
+    must(admin.from("shift_positions").select("booking_id, status, assigned_worker_id").in("booking_id", list.map((row) => row.id))),
   ]);
   const workerIds = [...new Set((positions.data ?? []).map((row) => row.assigned_worker_id).filter((id): id is number => id != null))];
   const workers = await lookup<{ id: number; display_name: string }>(admin, "workers", workerIds, "id, display_name");
@@ -372,11 +373,11 @@ export async function clientTimesheets(clientId: number): Promise<PreviewTimeshe
   await requireCreator();
   const admin = service();
   if (!admin) return [];
-  const { data: sheets } = await admin.from("timesheets").select("id, status, payable_minutes, charge_rate, booking_id, worker_id").eq("client_id", clientId);
+  const { data: sheets } = await must(admin.from("timesheets").select("id, status, payable_minutes, charge_rate, booking_id, worker_id").eq("client_id", clientId));
   const list = sheets ?? [];
   if (list.length === 0) return [];
   const [{ data: bookings }, workers] = await Promise.all([
-    admin.from("bookings").select("id, starts_at, venue_id").in("id", list.map((row) => row.booking_id)),
+    must(admin.from("bookings").select("id, starts_at, venue_id").in("id", list.map((row) => row.booking_id))),
     lookup<{ id: number; display_name: string }>(admin, "workers", list.map((row) => Number(row.worker_id)), "id, display_name"),
   ]);
   const bookingRows = bookings ?? [];
@@ -405,7 +406,7 @@ export async function clientInvoices(clientId: number): Promise<PreviewInvoice[]
   await requireCreator();
   const admin = service();
   if (!admin) return [];
-  const { data } = await admin.from("invoices").select("id, invoice_number, status, issue_date, due_date, subtotal, vat_amount, total").eq("client_id", clientId).order("id", { ascending: false });
+  const { data } = await must(admin.from("invoices").select("id, invoice_number, status, issue_date, due_date, subtotal, vat_amount, total").eq("client_id", clientId).in("status", ["sent", "part_paid", "paid", "overdue"]).order("id", { ascending: false }));
   return (data ?? []).map((invoice) => ({
     id: Number(invoice.id),
     number: invoice.invoice_number,

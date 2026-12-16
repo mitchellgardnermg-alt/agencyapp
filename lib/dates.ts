@@ -21,10 +21,12 @@ export function shiftInterval(
   if (!DAY.test(date) || !TIME.test(start) || !TIME.test(end)) {
     return { ok: false, error: "Choose a valid date and times" };
   }
+  if (start === end) return { ok: false, error: "The start and end times are the same" };
   const startsAt = zonedWallTimeToUtc(date, start, timeZone);
   const endDate = end <= start ? addDays(date, 1) : date;
   const endsAt = zonedWallTimeToUtc(endDate, end, timeZone);
   if (!(endsAt > startsAt)) return { ok: false, error: "The shift must end after it starts" };
+  if (endsAt.getTime() - startsAt.getTime() > 16 * 60 * 60 * 1000) return { ok: false, error: "A shift can be at most 16 hours" };
   if (startsAt.getTime() <= now.getTime()) return { ok: false, error: "Choose a shift that starts in the future" };
   return { ok: true, startsAt, endsAt };
 }

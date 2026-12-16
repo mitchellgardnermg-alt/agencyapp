@@ -1,13 +1,14 @@
 import { reviewTimesheet } from "@/app/agency/actions";
 import { Flash } from "@/components/flash";
 import { formatWhen, labelStatus, payForMinutes } from "@/lib/format";
+import { must } from "@/lib/errors";
 import { one } from "@/lib/rows";
 import { requireRole } from "@/lib/session";
 
 export default async function TimesheetsPage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
   const params = await searchParams;
   const session = await requireRole(["owner", "admin", "scheduler", "finance"]);
-  const { data: timesheets } = await session.supabase.from("timesheets").select("id, status, worked_minutes, payable_minutes, break_minutes, pay_rate, charge_rate, dispute_reason, workers(display_name), bookings(starts_at), clients(company_name), venues(name)").eq("agency_id", session.membership.agency_id).order("id", { ascending: false }).limit(100);
+  const { data: timesheets } = await must(session.supabase.from("timesheets").select("id, status, worked_minutes, payable_minutes, break_minutes, pay_rate, charge_rate, dispute_reason, workers(display_name), bookings(starts_at, venues(name)), clients(company_name)").eq("agency_id", session.membership.agency_id).order("id", { ascending: false }).limit(100));
   const canLock = ["owner", "admin", "finance"].includes(session.membership.role);
 
   return (
@@ -22,7 +23,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: P
             {(timesheets ?? []).map((sheet) => (
               <tr key={sheet.id}>
                 <td><b>{one(sheet.workers)?.display_name}</b><span>{sheet.dispute_reason || ""}</span></td>
-                <td><b>{one(sheet.clients)?.company_name}</b><span>{one(sheet.venues)?.name} · {one(sheet.bookings)?.starts_at ? formatWhen(one(sheet.bookings)!.starts_at) : ""}</span></td>
+                <td><b>{one(sheet.clients)?.company_name}</b><span>{one(one(sheet.bookings)?.venues)?.name} · {one(sheet.bookings)?.starts_at ? formatWhen(one(sheet.bookings)!.starts_at) : ""}</span></td>
                 <td><b>{sheet.payable_minutes} min</b><span>{sheet.break_minutes} min break</span></td>
                 <td>{payForMinutes(sheet.payable_minutes, Number(sheet.pay_rate))}</td>
                 <td>{payForMinutes(sheet.payable_minutes, Number(sheet.charge_rate))}</td>

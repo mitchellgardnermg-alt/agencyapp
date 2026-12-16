@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { homeForRole, pathAllowedForRole, safeNextPath } from "@/lib/paths";
+import { friendlyError } from "@/lib/errors";
 
 export async function login(formData: FormData) {
   const supabase = await createClient();
@@ -13,7 +14,7 @@ export async function login(formData: FormData) {
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) {
     const next = requested ? `&next=${encodeURIComponent(requested)}` : "";
-    redirect(`/auth/login?error=${encodeURIComponent(error.message)}${next}`);
+    redirect(`/auth/login?error=${encodeURIComponent(friendlyError(error))}${next}`);
   }
   await supabase.rpc("accept_my_invites");
   const { data: { user } } = await supabase.auth.getUser();
