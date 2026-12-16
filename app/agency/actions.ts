@@ -60,38 +60,19 @@ export async function createWorker(formData: FormData) {
   const input = parsed.data;
   const { data: role } = await session.supabase.from("job_roles").select("id").eq("id", input.roleId).eq("agency_id", session.membership.agency_id).maybeSingle();
   if (!role) fail("/agency/people", "Choose a role from this agency");
-  const employeeNumber = `SP-${Math.floor(100000 + Math.random() * 900000)}`;
-  const { data: worker, error } = await session.supabase.from("workers").insert({
-    agency_id: session.membership.agency_id,
-    display_name: input.name,
-    employee_number: employeeNumber,
-    email: input.email,
-    phone: input.phone || null,
-    status: "active",
-    preferred_locations: input.location ? [input.location] : [],
-    right_to_work_status: "pending",
-  }).select("id").single();
-  if (error || !worker) fail("/agency/people", error ? friendlyError(error) : "Worker could not be saved");
-  const { error: roleError } = await session.supabase.from("worker_roles").insert({
-    agency_id: session.membership.agency_id,
-    worker_id: worker.id,
-    job_role_id: input.roleId,
-    pay_rate: input.payRate,
+  const { data: workerId, error } = await session.supabase.rpc("create_worker_account", {
+    p_name: input.name,
+    p_email: input.email,
+    p_phone: input.phone || null,
+    p_role_id: input.roleId,
+    p_pay_rate: input.payRate,
+    p_location: input.location || null,
   });
-  if (roleError) fail(`/agency/people/${worker.id}`, friendlyError(roleError));
-  const { error: inviteError } = await session.supabase.from("invites").insert({
-    agency_id: session.membership.agency_id,
-    email: input.email,
-    role: "worker",
-    worker_id: worker.id,
-    invited_by: session.user.id,
-    status: "pending",
-  });
-  if (inviteError) fail(`/agency/people/${worker.id}`, friendlyError(inviteError));
+  if (error || !workerId) fail("/agency/people", error ? friendlyError(error) : "Worker could not be saved");
   const mailError = await sendMagicLink(input.email, "/employee/dashboard");
   revalidatePath("/agency/people");
-  if (mailError) fail(`/agency/people/${worker.id}`, `Worker saved. The sign-in email was not sent: ${mailError}`);
-  redirect(`/agency/people/${worker.id}?notice=Worker added and a sign-in link was emailed`);
+  if (mailError) fail(`/agency/people/${workerId}`, `Worker saved. The sign-in email was not sent: ${mailError}`);
+  redirect(`/agency/people/${workerId}?notice=Worker added and a sign-in link was emailed`);
 }
 
 export async function resendWorkerLink(formData: FormData) {
@@ -120,39 +101,25 @@ export async function createClientAccount(formData: FormData) {
   const parsed = clientSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) fail("/agency/clients", parsed.error.issues[0]?.message ?? "Check the client details");
   const input = parsed.data;
-  const { data: client, error } = await session.supabase.from("clients").insert({
-    agency_id: session.membership.agency_id,
-    company_name: input.company,
-    main_contact_name: input.contact || null,
-    email: input.email,
-    phone: input.phone || null,
-    status: "active",
-  }).select("id").single();
-  if (error || !client) fail("/agency/clients", error ? friendlyError(error) : "Client could not be saved");
   const latitude = input.latitude ? Number(input.latitude) : null;
   const longitude = input.longitude ? Number(input.longitude) : null;
   if ((latitude == null) !== (longitude == null)) fail("/agency/clients", "Enter both a latitude and a longitude for the venue pin");
   if (latitude != null && longitude != null && (Number.isNaN(latitude) || Number.isNaN(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180)) {
     fail("/agency/clients", "Enter both a latitude and a longitude for the venue pin");
   }
-  const { error: venueError } = await session.supabase.from("venues").insert({
-    agency_id: session.membership.agency_id,
-    client_id: client.id,
-    name: input.venue,
-    address: { line1: input.line1, city: input.city, postcode: input.postcode },
-    latitude,
-    longitude,
+  const { error } = await session.supabase.rpc("create_client_account", {
+    p_company: input.company,
+    p_contact: input.contact || null,
+    p_email: input.email,
+    p_phone: input.phone || null,
+    p_venue: input.venue,
+    p_line1: input.line1,
+    p_city: input.city,
+    p_postcode: input.postcode,
+    p_latitude: latitude,
+    p_longitude: longitude,
   });
-  if (venueError) fail("/agency/clients", friendlyError(venueError));
-  const { error: inviteError } = await session.supabase.from("invites").insert({
-    agency_id: session.membership.agency_id,
-    email: input.email,
-    role: "client",
-    client_id: client.id,
-    invited_by: session.user.id,
-    status: "pending",
-  });
-  if (inviteError) fail("/agency/clients", friendlyError(inviteError));
+  if (error) fail("/agency/clients", friendlyError(error));
   const mailError = await sendMagicLink(input.email, "/client/dashboard");
   revalidatePath("/agency/clients");
   if (mailError) redirect(`/agency/clients?error=${encodeURIComponent(`Client saved. The sign-in email was not sent: ${mailError}`)}`);

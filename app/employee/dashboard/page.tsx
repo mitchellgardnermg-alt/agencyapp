@@ -1,6 +1,7 @@
 import { ClockPanel } from "@/components/clock-panel";
 import { Flash } from "@/components/flash";
 import { formatPounds } from "@/lib/format";
+import { actionableShift } from "@/lib/domain/actionable-shift";
 import { requireRole } from "@/lib/session";
 import { loadWorkspace } from "@/lib/workspace";
 
@@ -9,7 +10,7 @@ export default async function EmployeeHome({ searchParams }: { searchParams: Pro
   const session = await requireRole(["worker"]);
   const { workspace, error } = await loadWorkspace(session.supabase);
   const shifts = workspace?.shifts ?? [];
-  const next = shifts.find((shift) => shift.attendanceStatus !== "completed") ?? null;
+  const next = actionableShift(shifts, new Date()) ?? null;
 
   return (
     <>

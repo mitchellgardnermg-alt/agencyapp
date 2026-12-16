@@ -53,11 +53,12 @@ export async function respondToOffer(formData: FormData) {
   const session = await requireRole(["worker"]);
   const offerId = Number(formData.get("offerId"));
   const decision = String(formData.get("decision") ?? "");
-  const { error } = await session.supabase.rpc("respond_to_shift_offer", { p_offer_id: offerId, p_decision: decision });
+  const { data, error } = await session.supabase.rpc("respond_to_shift_offer", { p_offer_id: offerId, p_decision: decision });
   if (error) fail(friendlyError(error), "/employee/offers");
   revalidatePath("/employee/offers");
   revalidatePath("/employee/schedule");
-  redirect(`/employee/offers?notice=${decision === "accept" ? "Shift accepted" : "Offer declined"}`);
+  const notice = data === "expired" ? "That offer expired and has moved to the next eligible worker" : decision === "accept" ? "Shift accepted" : "Offer declined";
+  redirect(`/employee/offers?notice=${encodeURIComponent(notice)}`);
 }
 
 export async function requestErasure(formData: FormData) {
