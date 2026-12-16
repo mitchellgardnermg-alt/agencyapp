@@ -11,7 +11,8 @@ export default async function BookingDetailPage({ params, searchParams }: { para
   const query = await searchParams;
   const bookingId = Number(id);
   const session = await requireRole(STAFF_ROLES);
-  const { data: booking } = await session.supabase.from("bookings").select("id, starts_at, ends_at, status, workers_required, pay_rate, charge_rate, break_minutes, uniform_requirements, clients(company_name), venues(name), job_roles(name), shift_positions(id, status, position_number, pay_rate, workers(display_name))").eq("id", bookingId).eq("agency_id", session.membership.agency_id).maybeSingle();
+  const { data: booking, error: bookingError } = await session.supabase.from("bookings").select("id, starts_at, ends_at, status, workers_required, pay_rate, charge_rate, break_minutes, uniform_requirements, clients(company_name), venues(name), job_roles(name), shift_positions(id, status, position_number, pay_rate, workers!shift_positions_assigned_worker_id_fkey(display_name))").eq("id", bookingId).eq("agency_id", session.membership.agency_id).maybeSingle();
+  if (bookingError) throw new Error(bookingError.message);
   if (!booking) notFound();
   const canAssign = (SCHEDULER_ROLES as readonly string[]).includes(session.membership.role) && ["unfilled", "partially_filled"].includes(booking.status);
   const { data: candidates, error } = canAssign
