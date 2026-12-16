@@ -20,6 +20,8 @@ describe("return paths", () => {
     expect(pathAllowedForRole("/employee/earnings", "worker")).toBe(true);
     expect(pathAllowedForRole("/app", "worker")).toBe(true);
     expect(pathAllowedForRole("/privacy", "client")).toBe(true);
+    expect(pathAllowedForRole("/creator/worker/4", "owner")).toBe(true);
+    expect(pathAllowedForRole("/creator", "worker")).toBe(true);
     expect(pathAllowedForRole("/client/timesheets", "client")).toBe(true);
   });
 });

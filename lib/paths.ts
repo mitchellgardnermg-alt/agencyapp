@@ -23,6 +23,7 @@ export function homeForRole(role: string | null | undefined): string {
 export function pathAllowedForRole(path: string, role: string | null | undefined): boolean {
   const pathname = path.split("?")[0] ?? path;
   if (pathname === "/app" || pathname.startsWith("/app/")) return true;
+  if (pathname === "/creator" || pathname.startsWith("/creator/")) return true;
   if (pathname === "/privacy" || pathname === "/terms" || pathname === "/dpa") return true;
   if (pathname.startsWith("/auth/reset-password") || pathname.startsWith("/auth/forgot-password")) return true;
   if (!role) return pathname.startsWith("/onboarding");

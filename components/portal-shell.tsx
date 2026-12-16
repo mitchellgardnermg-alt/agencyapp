@@ -34,9 +34,16 @@ const NAV: Record<Portal, { href: string; label: string; icon: typeof LayoutDash
   ],
 };
 
-function isActive(path: string, href: string) {
-  if (href.endsWith("/dashboard")) return path === href;
+function isActive(path: string, href: string, exact: boolean) {
+  if (exact) return path === href;
   return path === href || path.startsWith(`${href}/`);
+}
+
+function scopedHref(href: string, linkRoot?: string): { href: string; exact: boolean } {
+  if (!linkRoot) return { href, exact: href.endsWith("/dashboard") };
+  const tail = href.split("/").filter(Boolean).slice(1).join("/");
+  if (!tail || tail === "dashboard") return { href: linkRoot, exact: true };
+  return { href: `${linkRoot}/${tail}`, exact: false };
 }
 
 function agencyLinks(role: string | undefined) {
@@ -57,6 +64,9 @@ export function PortalShell({
   logoUrl,
   readOnly,
   billingAlert,
+  linkRoot,
+  creatorHref,
+  viewBanner,
   children,
 }: {
   portal: Portal;
@@ -68,12 +78,15 @@ export function PortalShell({
   logoUrl?: string | null;
   readOnly?: boolean;
   billingAlert?: string | null;
+  linkRoot?: string;
+  creatorHref?: string;
+  viewBanner?: { text: string; exitHref: string };
   children: React.ReactNode;
 }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
-  const links = portal === "agency" ? agencyLinks(role) : NAV[portal];
-  const current = links.find((link) => isActive(path, link.href));
+  const links = (portal === "agency" ? agencyLinks(role) : NAV[portal]).map((link) => ({ ...link, ...scopedHref(link.href, linkRoot) }));
+  const current = links.find((link) => isActive(path, link.href, link.exact));
 
   return (
     <div className={portal === "employee" ? "shell with-tabbar" : "shell"} style={{ "--blue": brandColor || "#2865e8" } as React.CSSProperties}>
@@ -95,14 +108,15 @@ export function PortalShell({
         <p className="menulabel">MAIN MENU</p>
         <nav>
           {links.map((link) => (
-            <Link key={link.href} className={isActive(path, link.href) ? "active" : ""} href={link.href} onClick={() => setOpen(false)}>
+            <Link key={link.href} className={isActive(path, link.href, link.exact) ? "active" : ""} href={link.href} onClick={() => setOpen(false)}>
               <link.icon />
               {link.label}
             </Link>
           ))}
         </nav>
         <div className="asidefoot">
-          {portal === "agency" && <Link href="/agency/settings">Settings</Link>}
+          {creatorHref && <Link href={creatorHref}>Creator view</Link>}
+          {portal === "agency" && !linkRoot && <Link href="/agency/settings">Settings</Link>}
           <form action={signOut}><button type="submit">Sign out</button></form>
           <div className="user">
             <i>{initials(personName)}</i>
@@ -119,6 +133,12 @@ export function PortalShell({
           </div>
         </header>
         <section className="content">
+          {viewBanner && (
+            <div className="creatorbanner">
+              <p>{viewBanner.text}</p>
+              <Link href={viewBanner.exitHref}>Exit</Link>
+            </div>
+          )}
           {portal === "agency" && readOnly && <p className="form-error">This agency is read-only until the subscription is active. Clock-in and client approval of hours still work. Open Settings to subscribe.</p>}
           {portal === "agency" && billingAlert && <p className="form-error">{billingAlert}</p>}
           {children}
@@ -126,7 +146,7 @@ export function PortalShell({
         {portal === "employee" && (
           <nav className="bottomnav" aria-label="Worker">
             {links.map((link) => (
-              <Link key={link.href} className={isActive(path, link.href) ? "active" : ""} href={link.href}>
+              <Link key={link.href} className={isActive(path, link.href, link.exact) ? "active" : ""} href={link.href}>
                 <link.icon />
                 {link.label}
               </Link>
