@@ -56,6 +56,8 @@ Apply these in filename order, on the project behind `NEXT_PUBLIC_SUPABASE_URL`:
 
 `CRON_SECRET`, a long random string.
 
+`PLATFORM_ADMIN_EMAILS`, a comma-separated list of auth email addresses that may open Creator view. Leave it empty for everyone else. It is not stored in the database, and an agency user cannot add themselves.
+
 ### Supabase Auth
 
 Allow `${NEXT_PUBLIC_SITE_URL}/auth/callback` as a redirect URL. Enable email sign-in. Magic-link invites and password resets use Supabase's email provider, so configure SMTP or the built-in mailer. Site URL should match `NEXT_PUBLIC_SITE_URL`.
@@ -79,3 +81,7 @@ Plans limit active workers and recruiter seats (owner, admin, scheduler, finance
 The daily schedule is what a Vercel Hobby plan will deploy. Hobby rejects any cron that runs more than once a day, and that rejection fails the whole preview. A shift is marked late once it is 15 minutes past its start; the cron only decides when that check runs. Offers also expire when someone opens them, so a daily sweep still catches up. On a Pro plan, change the schedule in `vercel.json` to `*/15 * * * *` if notices should go out within a quarter of an hour.
 
 pg_cron is not used. The notices go out through Resend and Twilio, which live in this app.
+
+### Creator view
+
+Set `PLATFORM_ADMIN_EMAILS` to the auth email addresses that may switch between the agency desk, a worker portal and a client portal. The link appears in the agency menu only for those addresses. Worker and client screens are read-only: the server loads one real person after writing an audit row, and there is no clock-in, offer response, availability edit or timesheet approval on those screens. An empty list is the real empty state. No migration is required.

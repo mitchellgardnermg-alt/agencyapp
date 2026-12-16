@@ -25,6 +25,21 @@ label.matchrow input { width: auto; height: auto; }
   .with-tabbar .content { padding-bottom: 96px; }
   .clock { min-height: 52px; }
 }
+.creatorbanner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; padding: 12px 14px; background: #fff7ed; border: 1px solid #fdba74; border-radius: 12px; }
+.creatorbanner p { margin: 0; }
+.creatorbanner a { min-height: 44px; padding: 0 16px; display: inline-flex; align-items: center; border-radius: 9px; background: #fff; border: 1px solid #d8dfe8; color: inherit; text-decoration: none; font-weight: 750; }
+.creatorhome { max-width: 720px; margin: 0 auto; padding: 20px 16px 48px; }
+.creatortop { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 18px; }
+.creatortop h1 { font-size: clamp(28px, 7vw, 40px); line-height: 1.1; margin: 4px 0 8px; }
+.creatortop p { margin: 0; color: var(--muted); }
+.creatorhome h2 { margin: 0 0 8px; }
+.creatorhome h3 { margin: 18px 0 8px; }
+.creatorperson { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 12px 14px; margin: 8px 0; border: 1px solid var(--line); border-radius: 12px; color: inherit; text-decoration: none; }
+.creatorhome a.primary { text-decoration: none; min-height: 44px; }
+.asidefoot a, .asidefoot button { min-height: 44px; }
+.creatortop { flex-wrap: wrap; }
+.creatorhome .card { margin-bottom: 14px; }
+.creatorblock { margin: 24px 16px; }
 .brandlogo { width: 40px; height: 40px; border-radius: 12px; object-fit: cover; }
 .shell .brand > i, .shell .primary, .shell .mini, .shell .clock { background: var(--blue); }
 .shell .primary, .shell .mini { border-color: var(--blue); }

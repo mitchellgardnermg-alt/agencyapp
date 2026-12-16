@@ -1,5 +1,6 @@
 import { PortalShell } from "@/components/portal-shell";
 import { agencyAccess } from "@/lib/domain/plans";
+import { isPlatformAdmin } from "@/lib/platform/creator";
 import { STAFF_ROLES, requireRole } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +28,7 @@ export default async function AgencyLayout({ children }: { children: React.React
       logoUrl={logoUrl}
       readOnly={access.mode === "readonly"}
       billingAlert={agency?.billing_alert}
+      creatorHref={isPlatformAdmin(session.user.email) ? "/creator" : undefined}
     >
       {children}
     </PortalShell>

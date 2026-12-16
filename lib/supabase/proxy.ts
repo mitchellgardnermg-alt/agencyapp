@@ -53,7 +53,8 @@ export async function updateSession(request: NextRequest) {
     url.search = "";
     return NextResponse.redirect(url);
   }
-  if (!membership && path !== "/onboarding" && !PUBLIC_PAGES.has(path) && !path.startsWith("/auth/") && !path.startsWith("/api")) {
+  const creatorPath = path === "/creator" || path.startsWith("/creator/");
+  if (!membership && path !== "/onboarding" && !creatorPath && !PUBLIC_PAGES.has(path) && !path.startsWith("/auth/") && !path.startsWith("/api")) {
     const url = request.nextUrl.clone();
     url.pathname = "/onboarding";
     return NextResponse.redirect(url);
