@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { shiftInterval } from "@/lib/dates";
 import { requireRole } from "@/lib/session";
+import { offerResultNotice } from "@/lib/domain/offers";
 import { friendlyError } from "@/lib/errors";
 
 function fail(message: string, path = "/employee/availability"): never {
@@ -57,7 +58,7 @@ export async function respondToOffer(formData: FormData) {
   if (error) fail(friendlyError(error), "/employee/offers");
   revalidatePath("/employee/offers");
   revalidatePath("/employee/schedule");
-  const notice = data === "expired" ? "That offer expired and has moved to the next eligible worker" : decision === "accept" ? "Shift accepted" : "Offer declined";
+  const notice = offerResultNotice(typeof data === "string" ? data : "", decision);
   redirect(`/employee/offers?notice=${encodeURIComponent(notice)}`);
 }
 

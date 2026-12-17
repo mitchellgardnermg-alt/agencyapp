@@ -3,6 +3,13 @@ export const OFFER_CLOSED = "This offer is no longer open";
 
 export type OfferStatus = "pending" | "accepted" | "declined" | "expired" | "withdrawn";
 
+export function offerResultNotice(result: string, decision: string): string {
+  if (result === "expired_reoffered") return "That offer expired and has moved to the next eligible worker";
+  if (result === "expired") return "That offer has expired";
+  if (decision === "accept") return "Shift accepted";
+  return "Offer declined";
+}
+
 export function respondToOffer(input: {
   status: OfferStatus;
   decision: "accept" | "decline";
