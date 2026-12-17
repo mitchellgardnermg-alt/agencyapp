@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { payrollCsv } from "@/lib/domain/billing";
+import { payrollCsv, type PayrollFormat } from "@/lib/domain/billing";
 import { one } from "@/lib/rows";
 import { createClient } from "@/lib/supabase/server";
 import { friendlyError } from "@/lib/errors";
 
-export async function GET() {
+export async function GET(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
@@ -20,6 +20,9 @@ export async function GET() {
     .order("id");
   if (error) return NextResponse.json({ error: friendlyError(error) }, { status: 400 });
 
+  const requested = new URL(request.url).searchParams.get("format");
+  const format: PayrollFormat = requested === "generic" || requested === "xero" ? requested : "standard";
+  const filename = format === "standard" ? "payroll.csv" : `payroll-${format}.csv`;
   const csv = payrollCsv((data ?? []).map((row) => ({
     status: row.status,
     employeeNumber: one(row.workers)?.employee_number ?? "",
@@ -33,7 +36,7 @@ export async function GET() {
   return new NextResponse(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": "attachment; filename=\"payroll.csv\"",
+      "Content-Disposition": `attachment; filename="${filename}"`,
     },
   });
 }

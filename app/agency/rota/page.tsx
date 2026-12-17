@@ -65,6 +65,7 @@ export default async function RotaPage({ searchParams }: { searchParams: Promise
           <Link className="secondary" href={`/agency/rota?week=${addDays(monday, -7)}`}>Previous week</Link>
           <Link className="secondary" href="/agency/rota">This week</Link>
           <Link className="secondary" href={`/agency/rota?week=${addDays(monday, 7)}`}>Next week</Link>
+          <Link className="secondary" href="/agency/register">Daily register</Link>
         </div>
       </div>
       <div className="rota">
