@@ -45,6 +45,8 @@ Apply these in filename order, on the project behind `NEXT_PUBLIC_SUPABASE_URL`:
 14. `202612161700_fix_respond_to_shift_offer.sql`
 15. `202612161701_offer_shift_reoffer_and_expiry.sql`
 16. `202612161702_agency_invoice_details.sql`
+17. `202612162300_fix_core_workflow_integrity.sql`
+18. `202612171000_booking_changes_rota_dropout.sql`
 
 ### Environment
 

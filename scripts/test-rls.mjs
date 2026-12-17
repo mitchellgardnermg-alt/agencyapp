@@ -262,6 +262,15 @@ async function main() {
   );
   if (offerRow.rows[0].status !== "declined") throw new Error(`Offer status ${offerRow.rows[0].status}`);
   if (positionStatus.rows[0].status !== "open") throw new Error(`Cascade left the position ${positionStatus.rows[0].status}`);
+  await become(ownerId);
+  const declinedCandidate = (await client.query(
+    `select eligibility_status from public.get_assignment_candidates($1) where worker_id = $2`,
+    [offerBookingId, workerId],
+  )).rows[0];
+  await client.query("reset role");
+  if (!declinedCandidate || declinedCandidate.eligibility_status !== "declined") {
+    throw new Error(`Declined worker shown as ${declinedCandidate?.eligibility_status}`);
+  }
 
   await expectRaise(
     () => asUser(ownerId, () => client.query(`select public.offer_shift($1, $2, 4)`, [offerBookingId, workerId])),
@@ -327,13 +336,79 @@ async function main() {
   if (Math.round(Number(invoice.total) * 100) !== netPence + vatPence) throw new Error(`Invoice total ${invoice.total}`);
   const line = (await client.query(`select description from public.invoice_items where invoice_id = $1`, [invoiceId])).rows[0];
   if (!line || line.description.includes("·") || !line.description.includes(" - ")) throw new Error(`Invoice line was not plain text: ${line?.description}`);
+  if (!/\d{1,2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}/.test(line.description)) throw new Error(`Invoice line date was not in the agency time zone: ${line.description}`);
   const issued = (await client.query(`select public.issue_client_invoice($1) as status`, [invoiceId])).rows[0].status;
   if (issued !== "sent") throw new Error(`Issue returned ${issued}`);
+  const invoiceNote = (await client.query(
+    `select count(*)::int as n from public.notifications where user_id = $1 and type = 'invoice'`,
+    [clientUserId],
+  )).rows[0].n;
+  if (invoiceNote < 1) throw new Error("Client was not notified that the invoice was issued");
   await client.query("reset role");
   await expectRaise(
     () => asUser(ownerId, () => client.query(`select public.raise_client_invoice($1)`, [clientId])),
     "No locked timesheets are waiting to be invoiced",
   );
+
+  const dropPosition = (await client.query(
+    `select id from public.shift_positions where booking_id = $1 and assigned_worker_id = $2`,
+    [acceptBookingId, workerId],
+  )).rows[0].id;
+  await become(workerUserId);
+  const dropped = (await client.query(`select public.worker_drop_shift($1, 'Cannot attend') as status`, [dropPosition])).rows[0].status;
+  await client.query("reset role");
+  if (dropped !== "dropped") throw new Error(`Drop returned ${dropped}`);
+  const reopened = (await client.query(`select status, assigned_worker_id from public.shift_positions where id = $1`, [dropPosition])).rows[0];
+  if (reopened.assigned_worker_id) throw new Error("Dropped worker is still assigned");
+  if (!["open", "offered"].includes(reopened.status)) throw new Error(`Reopened position status ${reopened.status}`);
+  const afterDrop = (await client.query(`select status from public.bookings where id = $1`, [acceptBookingId])).rows[0].status;
+  if (afterDrop !== "unfilled" && afterDrop !== "partially_filled") throw new Error(`Booking after drop ${afterDrop}`);
+  const dropNotes = (await client.query(`select count(*)::int as n from public.notifications where agency_id = $1 and type = 'dropout'`, [agencyId])).rows[0].n;
+  if (dropNotes < 1) throw new Error("Agency was not notified of the drop-out");
+
+  const lateBookingId = (await client.query(
+    `insert into public.bookings (agency_id, client_id, venue_id, job_role_id, status, starts_at, ends_at, break_minutes, workers_required, pay_rate, charge_rate)
+     values ($1, $2, $3, $4, 'unfilled', now() + interval '7 hours', now() + interval '11 hours', 0, 1, 12.50, 18.50) returning id`,
+    [agencyId, clientId, venueId, roleId],
+  )).rows[0].id;
+  await client.query(
+    `insert into public.availability (agency_id, worker_id, starts_at, ends_at, kind)
+     select $1, $2, starts_at - interval '1 hour', ends_at + interval '1 hour', 'available' from public.bookings where id = $3`,
+    [agencyId, workerId, lateBookingId],
+  );
+  await become(ownerId);
+  const latePosition = (await client.query(`select public.assign_worker_to_booking($1, $2) as id`, [lateBookingId, workerId])).rows[0].id;
+  await client.query("reset role");
+  await become(workerUserId);
+  const flagged = (await client.query(`select public.worker_drop_shift($1, 'Running late') as status`, [latePosition])).rows[0].status;
+  await client.query("reset role");
+  if (flagged !== "flagged") throw new Error(`Late drop returned ${flagged}`);
+
+  const editBookingId = (await client.query(
+    `insert into public.bookings (agency_id, client_id, venue_id, job_role_id, status, starts_at, ends_at, break_minutes, workers_required, pay_rate, charge_rate)
+     values ($1, $2, $3, $4, 'unfilled', now() + interval '9 days', now() + interval '9 days 6 hours', 30, 1, 12.50, 18.50) returning id`,
+    [agencyId, clientId, venueId, roleId],
+  )).rows[0].id;
+  await expectRaise(
+    () => asUser(workerUserId, () => client.query(`select public.cancel_booking($1, 'No')`, [editBookingId])),
+    "Scheduler access required",
+  );
+  await become(ownerId);
+  const updated = (await client.query(
+    `select public.update_booking($1, now() + interval '9 days 1 hour', now() + interval '9 days 7 hours', $2, $3, 2) as status`,
+    [editBookingId, roleId, venueId],
+  )).rows[0].status;
+  if (updated !== "updated") throw new Error(`Update returned ${updated}`);
+  const headcount = (await client.query(`select count(*)::int as n from public.shift_positions where booking_id = $1 and status <> 'cancelled'`, [editBookingId])).rows[0].n;
+  if (headcount !== 2) throw new Error(`Headcount edit left ${headcount} positions`);
+  const cancelled = (await client.query(`select public.cancel_booking($1, 'Client postponed') as status`, [editBookingId])).rows[0].status;
+  await client.query("reset role");
+  if (cancelled !== "cancelled") throw new Error(`Cancel returned ${cancelled}`);
+  const cancelledBooking = (await client.query(`select status, cancellation_reason from public.bookings where id = $1`, [editBookingId])).rows[0];
+  if (cancelledBooking.status !== "cancelled" || cancelledBooking.cancellation_reason !== "Client postponed") {
+    throw new Error(`Cancelled booking was ${cancelledBooking.status}`);
+  }
+
   const zeroBookingId = (await client.query(
     `insert into public.bookings (agency_id, client_id, venue_id, job_role_id, status, starts_at, ends_at, break_minutes, workers_required, pay_rate, charge_rate)
      values ($1, $2, $3, $4, 'fully_staffed', now() + interval '8 days', now() + interval '8 days 4 hours', 0, 1, 12.50, 18.50) returning id`,
@@ -528,6 +603,10 @@ async function main() {
     "public.respond_to_shift_offer(bigint,text)",
     "public.review_timesheet(bigint,text,text)",
     "public.verify_worker_document(bigint,text)",
+    "public.update_booking(bigint,timestamptz,timestamptz,bigint,bigint,integer)",
+    "public.cancel_booking(bigint,text)",
+    "public.worker_drop_shift(bigint,text)",
+    "public.set_dropout_cutoff(integer)",
   ];
   const serviceOnly = [
     "public.expire_and_cascade_offers()",

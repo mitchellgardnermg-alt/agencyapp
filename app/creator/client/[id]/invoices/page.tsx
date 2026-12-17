@@ -1,4 +1,4 @@
-import { formatDate, formatPence, labelStatus } from "@/lib/format";
+import { formatDate, formatPence, invoiceStatusLabel } from "@/lib/format";
 import { clientInvoices, openClientFrame } from "@/lib/platform/preview";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +20,7 @@ export default async function ClientPreviewInvoices({ params }: { params: Promis
               <span>Issued {formatDate(invoice.issueDate) || "—"} · due {formatDate(invoice.dueDate) || "—"} · net {formatPence(Math.round(invoice.subtotal * 100))} · VAT {formatPence(Math.round(invoice.vat * 100))}</span>
             </div>
             <strong>{formatPence(Math.round(invoice.total * 100))}</strong>
-            <span className="pill">{labelStatus(invoice.status)}</span>
+            <span className="pill">{invoiceStatusLabel(invoice.status)}</span>
             <a href={`/api/invoices/${invoice.id}`}>PDF</a>
           </div>
         ))}

@@ -147,7 +147,8 @@ export async function createBooking(formData: FormData) {
   const parsed = bookingSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) fail("/agency/bookings", parsed.error.issues[0]?.message ?? "Check the booking");
   const input = parsed.data;
-  const interval = shiftInterval(input.date, input.start, input.end);
+  const { data: agencyClock } = await session.supabase.from("agencies").select("timezone").eq("id", session.membership.agency_id).maybeSingle();
+  const interval = shiftInterval(input.date, input.start, input.end, new Date(), agencyClock?.timezone || "Europe/London");
   if (!interval.ok) fail("/agency/bookings", interval.error);
   const [{ data: client }, { data: venue }, { data: role }] = await Promise.all([
     session.supabase.from("clients").select("id").eq("id", input.clientId).eq("agency_id", session.membership.agency_id).maybeSingle(),
@@ -173,6 +174,55 @@ export async function createBooking(formData: FormData) {
   if (error || !data) fail("/agency/bookings", error ? friendlyError(error) : "Booking could not be created");
   revalidatePath("/agency/bookings");
   redirect(`/agency/bookings/${data.id}?notice=Booking created`);
+}
+
+const editSchema = z.object({
+  bookingId: z.coerce.number().int().positive(),
+  venueId: z.coerce.number().int().positive(),
+  roleId: z.coerce.number().int().positive(),
+  needed: z.coerce.number().int().min(1).max(50),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  start: z.string().regex(/^\d{2}:\d{2}$/),
+  end: z.string().regex(/^\d{2}:\d{2}$/),
+});
+
+export async function updateBooking(formData: FormData) {
+  const session = await requireRole(SCHEDULER_ROLES);
+  const parsed = editSchema.safeParse(Object.fromEntries(formData));
+  const back = `/agency/bookings/${parsed.success ? parsed.data.bookingId : formData.get("bookingId") || ""}`;
+  if (!parsed.success) fail(back, parsed.error.issues[0]?.message ?? "Check the booking");
+  await requireWritable(session, back);
+  const input = parsed.data;
+  const { data: agencyClock } = await session.supabase.from("agencies").select("timezone").eq("id", session.membership.agency_id).maybeSingle();
+  const interval = shiftInterval(input.date, input.start, input.end, new Date(), agencyClock?.timezone || "Europe/London");
+  if (!interval.ok) fail(back, interval.error);
+  const { error } = await session.supabase.rpc("update_booking", {
+    p_booking_id: input.bookingId,
+    p_starts_at: interval.startsAt.toISOString(),
+    p_ends_at: interval.endsAt.toISOString(),
+    p_job_role_id: input.roleId,
+    p_venue_id: input.venueId,
+    p_workers_required: input.needed,
+  });
+  if (error) fail(back, friendlyError(error));
+  revalidatePath(back);
+  revalidatePath("/agency/rota");
+  redirect(`${back}?notice=Booking updated`);
+}
+
+export async function cancelBooking(formData: FormData) {
+  const session = await requireRole(SCHEDULER_ROLES);
+  const bookingId = Number(formData.get("bookingId"));
+  const back = `/agency/bookings/${bookingId || ""}`;
+  await requireWritable(session, back);
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (reason.length < 2) fail(back, "Give a reason for cancelling");
+  const { error } = await session.supabase.rpc("cancel_booking", { p_booking_id: bookingId, p_reason: reason });
+  if (error) fail(back, friendlyError(error));
+  revalidatePath(back);
+  revalidatePath("/agency/bookings");
+  revalidatePath("/agency/rota");
+  redirect(`${back}?notice=Booking cancelled`);
 }
 
 export async function offerWorker(formData: FormData) {

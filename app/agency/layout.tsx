@@ -1,5 +1,6 @@
 import { PortalShell } from "@/components/portal-shell";
 import { agencyAccess } from "@/lib/domain/plans";
+import { notificationCount } from "@/lib/notifications";
 import { isPlatformAdmin } from "@/lib/platform/creator";
 import { STAFF_ROLES, requireRole } from "@/lib/session";
 import { must } from "@/lib/errors";
@@ -30,6 +31,7 @@ export default async function AgencyLayout({ children }: { children: React.React
       readOnly={access.mode === "readonly"}
       billingAlert={agency?.billing_alert}
       creatorHref={isPlatformAdmin(session.user.email) ? "/creator" : undefined}
+      unreadCount={await notificationCount(session.supabase, session.user.id)}
     >
       {children}
     </PortalShell>

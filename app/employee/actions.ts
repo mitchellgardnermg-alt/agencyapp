@@ -61,6 +61,21 @@ export async function respondToOffer(formData: FormData) {
   redirect(`/employee/offers?notice=${encodeURIComponent(notice)}`);
 }
 
+export async function dropShift(formData: FormData) {
+  const session = await requireRole(["worker"]);
+  const positionId = Number(formData.get("positionId"));
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (!positionId || reason.length < 2) fail("Give a reason for dropping the shift", "/employee/schedule");
+  const { data, error } = await session.supabase.rpc("worker_drop_shift", { p_position_id: positionId, p_reason: reason });
+  if (error) fail(friendlyError(error), "/employee/schedule");
+  revalidatePath("/employee/schedule");
+  revalidatePath("/employee/dashboard");
+  const notice = data === "flagged"
+    ? "Shift dropped. The agency has been told this was inside the cut-off."
+    : "Shift dropped. The agency has been told and the place is open again.";
+  redirect(`/employee/schedule?notice=${encodeURIComponent(notice)}`);
+}
+
 export async function requestErasure(formData: FormData) {
   const session = await requireRole(["worker"]);
   if (!session.membership.worker_id) fail("This sign-in is not linked to a worker record yet", "/employee/profile");
