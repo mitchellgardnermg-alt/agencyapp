@@ -54,7 +54,7 @@ export default async function WorkerPage({ params, searchParams }: { params: Pro
                 <b>{document.document_type === "food_hygiene_l2" ? "Food hygiene Level 2" : "Right to work"}</b>
                 <span>
                   {labelStatus(document.status)}
-                  {document.checked_on ? ` · checked ${document.checked_on}` : ""}
+                  {document.checked_on ? ` · checked ${formatDate(document.checked_on)}` : ""}
                   {document.expires_on ? ` · expires ${formatDate(document.expires_on)}` : ""}
                   {document.share_code ? " · share code on file" : ""}
                 </span>

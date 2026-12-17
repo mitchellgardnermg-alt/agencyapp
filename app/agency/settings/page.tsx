@@ -1,5 +1,5 @@
 import { createRole } from "@/app/agency/actions";
-import { inviteStaff, openBillingPortal, startCheckout, updateBranding } from "@/app/agency/account-actions";
+import { inviteStaff, openBillingPortal, setDropoutCutoff, startCheckout, updateBranding } from "@/app/agency/account-actions";
 import { Flash } from "@/components/flash";
 import { formatDate } from "@/lib/format";
 import { PLANS, priceIdForPlan, agencyAccess } from "@/lib/domain/plans";
@@ -10,7 +10,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const params = await searchParams;
   const session = await requireRole(STAFF_ROLES);
   const [{ data: agency }, { data: profile }, { data: roles }, { count: seats }] = await Promise.all([
-    must(session.supabase.from("agencies").select("name, display_name, email_from_name, brand_color, timezone, currency, vat_rate, address, vat_number, billing_status, billing_plan, trial_ends_at, billing_alert, current_period_end").eq("id", session.membership.agency_id).single()),
+    must(session.supabase.from("agencies").select("name, display_name, email_from_name, brand_color, timezone, currency, vat_rate, address, vat_number, dropout_cutoff_hours, billing_status, billing_plan, trial_ends_at, billing_alert, current_period_end").eq("id", session.membership.agency_id).single()),
     must(session.supabase.from("profiles").select("full_name, email").eq("id", session.user.id).single()),
     must(session.supabase.from("job_roles").select("id, name, active").eq("agency_id", session.membership.agency_id).order("name")),
     must(session.supabase.from("agency_memberships").select("id", { count: "exact", head: true }).eq("agency_id", session.membership.agency_id).eq("status", "active").in("role", ["owner", "admin", "scheduler", "finance"])),
@@ -79,6 +79,15 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             </select>
           </label>
           <div className="modalfoot wide2"><button className="primary" type="submit">Send invite</button></div>
+        </form>
+      )}
+
+      {canEdit && (
+        <form action={setDropoutCutoff} className="card form">
+          <h3 className="wide2">Drop-out cut-off</h3>
+          <p className="wide2">A worker can leave an accepted shift before it starts. If they do so inside this many hours, the drop is flagged and their reliability score falls by 5. Use 0 to flag none.</p>
+          <label>Hours<input name="hours" type="number" min={0} max={72} required defaultValue={agency?.dropout_cutoff_hours ?? 12} /></label>
+          <div className="modalfoot"><button className="primary" type="submit">Save cut-off</button></div>
         </form>
       )}
 

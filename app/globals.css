@@ -97,3 +97,18 @@ label.matchrow input { width: auto; height: auto; }
   .approve .grow { flex: 1 1 100%; }
   .approve .approve-actions { width: 100%; }
 }
+.bell { display: inline-flex; align-items: center; justify-content: center; position: relative; text-decoration: none; color: inherit; flex: 0 0 auto; }
+.bell .count { position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; background: #c2410c; color: #fff; font-size: 11px; line-height: 16px; text-align: center; }
+.rota { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.rotaday { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.rotaday h3 { margin: 0 0 8px; font-size: 16px; }
+.rotashift { display: flex; flex-direction: column; gap: 4px; text-decoration: none; color: inherit; border-top: 1px solid var(--line); padding: 8px 0; }
+.rotashift b { font-size: 15px; }
+.rotashift span { color: var(--muted); font-size: 13px; }
+.clash { color: #b42318 !important; font-weight: 700; }
+@media (min-width: 900px) {
+  .rota { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .bell { display: inline-flex; }
+}

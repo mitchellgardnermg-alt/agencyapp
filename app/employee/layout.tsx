@@ -1,4 +1,5 @@
 import { PortalShell } from "@/components/portal-shell";
+import { notificationCount } from "@/lib/notifications";
 import { requireRole } from "@/lib/session";
 import { must } from "@/lib/errors";
 
@@ -23,6 +24,7 @@ export default async function EmployeeLayout({ children }: { children: React.Rea
       roleLabel="Worker account"
       brandColor={agency?.brand_color}
       logoUrl={logoUrl}
+      unreadCount={await notificationCount(session.supabase, session.user.id)}
     >
       {children}
     </PortalShell>
