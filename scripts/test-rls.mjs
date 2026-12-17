@@ -696,6 +696,11 @@ async function main() {
     "permission denied",
   );
 
+  await expectRaise(
+    () => asUser(ownerId, () => client.query(`select public.attach_clock_photo(1, '1/1/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.jpg')`)),
+    "Worker access required",
+  );
+
   const signedIn = [
     "public.accept_my_invites()",
     "public.anonymise_worker(bigint)",
@@ -721,6 +726,8 @@ async function main() {
     "public.submit_booking_request(bigint,bigint,timestamptz,timestamptz,integer,integer,text)",
     "public.approve_booking_request(bigint,numeric,numeric)",
     "public.decline_booking_request(bigint,text)",
+    "public.set_clock_photo_required(boolean)",
+    "public.attach_clock_photo(bigint,text)",
   ];
   const serviceOnly = [
     "public.expire_and_cascade_offers()",

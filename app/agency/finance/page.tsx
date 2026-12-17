@@ -22,7 +22,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   return (
     <>
       <Flash error={params.error} notice={params.notice} />
-      <div className="intro"><div><h2>Finance</h2><p>Wages, charges and invoices use only timesheets the client approved and the agency locked.</p></div>{canBill && <a className="secondary" href="/api/payroll">Download payroll CSV</a>}</div>
+      <div className="intro"><div><h2>Finance</h2><p>Wages, charges and invoices use only timesheets the client approved and the agency locked.</p></div>{canBill && <div className="tools"><a className="secondary" href="/api/payroll">Payroll CSV</a><a className="secondary" href="/api/payroll?format=generic">Generic payroll</a><a className="secondary" href="/api/payroll?format=xero">Xero-style</a></div>}</div>
       {canBill && (
         <form action={raiseInvoice} className="card form">
           <label>Client

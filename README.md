@@ -48,6 +48,7 @@ Apply these in filename order, on the project behind `NEXT_PUBLIC_SUPABASE_URL`:
 17. `202612162300_fix_core_workflow_integrity.sql`
 18. `202612171000_booking_changes_rota_dropout.sql`
 19. `202612171100_rates_requests_ranking.sql`
+20. `202612171200_register_payroll_photo.sql`
 
 ### Environment
 

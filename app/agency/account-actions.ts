@@ -172,6 +172,16 @@ export async function openBillingPortal() {
   redirect(portal.url);
 }
 
+export async function setClockPhoto(formData: FormData) {
+  const session = await requireRole(ADMIN_ROLES);
+  const enabled = formData.get("required") === "yes";
+  const { error } = await session.supabase.rpc("set_clock_photo_required", { p_enabled: enabled });
+  if (error) fail(friendlyError(error));
+  revalidatePath("/agency/settings");
+  revalidatePath("/employee/dashboard");
+  redirect("/agency/settings?notice=Clock-in photo setting saved");
+}
+
 export async function setDropoutCutoff(formData: FormData) {
   const session = await requireRole(ADMIN_ROLES);
   const hours = Number(formData.get("hours"));
