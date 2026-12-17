@@ -606,6 +606,57 @@ async function main() {
   ));
   if (hiddenAvatars.rows.length !== 0) throw new Error("Another agency could read avatars");
 
+  await client.query("reset role");
+  const lonelyBooking = (await client.query(
+    `insert into public.bookings (agency_id, client_id, venue_id, job_role_id, status, starts_at, ends_at, break_minutes, workers_required, pay_rate, charge_rate)
+     values ($1, $2, $3, $4, 'unfilled', now() + interval '20 days', now() + interval '20 days 6 hours', 30, 1, 12.50, 18.50) returning id`,
+    [agencyId, clientId, venueId, roleId],
+  )).rows[0].id;
+  const lonelyPosition = (await client.query(
+    `update public.shift_positions set status = 'offered' where booking_id = $1 returning id`,
+    [lonelyBooking],
+  )).rows[0].id;
+  const lonelyOffer = (await client.query(
+    `insert into public.shift_offers (agency_id, shift_position_id, worker_id, status, expires_at)
+     values ($1, $2, $3, 'pending', now() - interval '5 minutes') returning id`,
+    [agencyId, lonelyPosition, workerId],
+  )).rows[0].id;
+  await become(workerUserId);
+  const expiredAlone = (await client.query(`select public.respond_to_shift_offer($1, 'accept') as status`, [lonelyOffer])).rows[0].status;
+  await client.query("reset role");
+  if (expiredAlone !== "expired") throw new Error(`An offer with nobody left returned ${expiredAlone}`);
+  const lonelyState = (await client.query(`select status from public.shift_positions where id = $1`, [lonelyPosition])).rows[0].status;
+  if (lonelyState !== "open") throw new Error(`The expired position stayed ${lonelyState}`);
+
+  const passedBooking = (await client.query(
+    `insert into public.bookings (agency_id, client_id, venue_id, job_role_id, status, starts_at, ends_at, break_minutes, workers_required, pay_rate, charge_rate)
+     values ($1, $2, $3, $4, 'unfilled', now() + interval '21 days', now() + interval '21 days 6 hours', 30, 1, 12.50, 18.50) returning id`,
+    [agencyId, clientId, venueId, roleId],
+  )).rows[0].id;
+  const passedPosition = (await client.query(
+    `update public.shift_positions set status = 'offered' where booking_id = $1 returning id`,
+    [passedBooking],
+  )).rows[0].id;
+  await client.query(
+    `insert into public.availability (agency_id, worker_id, starts_at, ends_at, kind)
+     select $1, $2, starts_at - interval '1 hour', ends_at + interval '1 hour', 'available' from public.bookings where id = $3`,
+    [agencyId, rankWorkerId, passedBooking],
+  );
+  const passedOffer = (await client.query(
+    `insert into public.shift_offers (agency_id, shift_position_id, worker_id, status, expires_at)
+     values ($1, $2, $3, 'pending', now() - interval '5 minutes') returning id`,
+    [agencyId, passedPosition, workerId],
+  )).rows[0].id;
+  await become(workerUserId);
+  const expiredPassed = (await client.query(`select public.respond_to_shift_offer($1, 'accept') as status`, [passedOffer])).rows[0].status;
+  await client.query("reset role");
+  if (expiredPassed !== "expired_reoffered") throw new Error(`An offer with a next worker returned ${expiredPassed}`);
+  const passedOn = (await client.query(
+    `select worker_id, status from public.shift_offers where shift_position_id = $1 and status = 'pending'`,
+    [passedPosition],
+  )).rows[0];
+  if (!passedOn || Number(passedOn.worker_id) !== Number(rankWorkerId)) throw new Error("The next worker was not offered the expired shift");
+
   const adminUserId = (await client.query(
     `insert into auth.users (email, raw_user_meta_data) values ('admin@example.com', '{"full_name":"Alex Admin"}') returning id`,
   )).rows[0].id;
@@ -764,6 +815,25 @@ async function main() {
   );
   const paid = (await client.query(`select billing_status, billing_plan from public.agencies where id = $1`, [agencyId])).rows[0];
   if (paid.billing_status !== "active" || paid.billing_plan !== "growth") throw new Error(`Subscription did not sync (${paid.billing_status})`);
+  await client.query(`update public.agencies set billing_plan = 'starter' where id = $1`, [agencyId]);
+  const activeWorkers = (await client.query(
+    `select count(*)::int as n from public.workers where agency_id = $1 and status = 'active'`,
+    [agencyId],
+  )).rows[0].n;
+  for (let index = activeWorkers; index < 25; index += 1) {
+    await client.query(
+      `insert into public.workers (agency_id, display_name, employee_number, email, status)
+       values ($1, $2, $3, $4, 'active')`,
+      [agencyId, `Cap Worker ${index}`, `SP-8${String(index).padStart(3, "0")}`, `cap-${index}@example.com`],
+    );
+  }
+  await expectRaise(
+    () => asUser(ownerId, () => client.query(
+      `select public.create_worker_account('One More', 'one-more@example.com', '07000000000', $1, 12.50, null)`,
+      [roleId],
+    )),
+    "Starter allows 25 active workers",
+  );
   await client.query(`select public.apply_subscription_state('cus_harbour', 'sub_harbour', 'canceled', 'growth', null, null)`);
   await expectRaise(
     () => asUser(ownerId, () => client.query(
