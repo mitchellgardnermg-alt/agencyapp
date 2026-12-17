@@ -225,6 +225,114 @@ export async function cancelBooking(formData: FormData) {
   redirect(`${back}?notice=Booking cancelled`);
 }
 
+export async function offerSelected(formData: FormData) {
+  const session = await requireRole(SCHEDULER_ROLES);
+  const bookingId = Number(formData.get("bookingId"));
+  const back = `/agency/bookings/${bookingId || ""}`;
+  await requireWritable(session, back);
+  const workerIds = formData.getAll("workerId").map(Number).filter((id) => Number.isInteger(id) && id > 0);
+  if (workerIds.length < 1) fail(back, "Choose at least one worker");
+  const { error } = await session.supabase.rpc("offer_workers", { p_booking_id: bookingId, p_worker_ids: workerIds });
+  if (error) fail(back, friendlyError(error));
+  revalidatePath(back);
+  redirect(`${back}?notice=${encodeURIComponent(`Offered to ${workerIds.length} worker${workerIds.length === 1 ? "" : "s"}. The first to accept is booked.`)}`);
+}
+
+export async function copyBooking(formData: FormData) {
+  const session = await requireRole(SCHEDULER_ROLES);
+  const bookingId = Number(formData.get("bookingId"));
+  const back = `/agency/bookings/${bookingId || ""}`;
+  await requireWritable(session, back);
+  const parsed = editSchema.pick({ date: true, start: true, end: true }).safeParse(Object.fromEntries(formData));
+  if (!parsed.success) fail(back, parsed.error.issues[0]?.message ?? "Check the date");
+  const { data: agencyClock } = await session.supabase.from("agencies").select("timezone").eq("id", session.membership.agency_id).maybeSingle();
+  const interval = shiftInterval(parsed.data.date, parsed.data.start, parsed.data.end, new Date(), agencyClock?.timezone || "Europe/London");
+  if (!interval.ok) fail(back, interval.error);
+  const { data, error } = await session.supabase.rpc("copy_booking", {
+    p_booking_id: bookingId,
+    p_starts_at: interval.startsAt.toISOString(),
+    p_ends_at: interval.endsAt.toISOString(),
+  });
+  if (error || !data) fail(back, error ? friendlyError(error) : "Booking could not be copied");
+  revalidatePath("/agency/bookings");
+  redirect(`/agency/bookings/${data}?notice=Booking copied`);
+}
+
+export async function repeatBooking(formData: FormData) {
+  const session = await requireRole(SCHEDULER_ROLES);
+  const bookingId = Number(formData.get("bookingId"));
+  const weeks = Number(formData.get("weeks"));
+  const back = `/agency/bookings/${bookingId || ""}`;
+  await requireWritable(session, back);
+  if (!Number.isInteger(weeks) || weeks < 1 || weeks > 12) fail(back, "Repeat for between 1 and 12 weeks");
+  const { data, error } = await session.supabase.rpc("repeat_booking", { p_booking_id: bookingId, p_weeks: weeks });
+  if (error) fail(back, friendlyError(error));
+  revalidatePath("/agency/bookings");
+  revalidatePath("/agency/rota");
+  redirect(`${back}?notice=${encodeURIComponent(`Repeated for ${data} week${data === 1 ? "" : "s"}`)}`);
+}
+
+export async function saveRoleRates(formData: FormData) {
+  const session = await requireRole(ADMIN_ROLES);
+  const roleId = Number(formData.get("roleId"));
+  const pay = String(formData.get("payRate") ?? "").trim();
+  const charge = String(formData.get("chargeRate") ?? "").trim();
+  const payRate = pay === "" ? null : Number(pay);
+  const chargeRate = charge === "" ? null : Number(charge);
+  if ((payRate !== null && (!Number.isFinite(payRate) || payRate < 0 || payRate > 500)) || (chargeRate !== null && (!Number.isFinite(chargeRate) || chargeRate < 0 || chargeRate > 1000))) {
+    fail("/agency/settings", "Check the default rates");
+  }
+  const { error } = await session.supabase.from("job_roles").update({ default_pay_rate: payRate, default_charge_rate: chargeRate }).eq("id", roleId).eq("agency_id", session.membership.agency_id);
+  if (error) fail("/agency/settings", friendlyError(error));
+  revalidatePath("/agency/settings");
+  revalidatePath("/agency/bookings");
+  redirect("/agency/settings?notice=Role rates saved");
+}
+
+export async function saveWorkerLocation(formData: FormData) {
+  const session = await requireRole(SCHEDULER_ROLES);
+  const workerId = Number(formData.get("workerId"));
+  const back = `/agency/people/${workerId || ""}`;
+  await requireWritable(session, back);
+  const postcode = String(formData.get("postcode") ?? "").trim().toUpperCase();
+  const latRaw = String(formData.get("latitude") ?? "").trim();
+  const lngRaw = String(formData.get("longitude") ?? "").trim();
+  const latitude = latRaw === "" ? null : Number(latRaw);
+  const longitude = lngRaw === "" ? null : Number(lngRaw);
+  if (postcode.length > 12) fail(back, "Postcode is too long");
+  if (latitude !== null && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90)) fail(back, "Latitude must be between -90 and 90");
+  if (longitude !== null && (!Number.isFinite(longitude) || longitude < -180 || longitude > 180)) fail(back, "Longitude must be between -180 and 180");
+  if ((latitude === null) !== (longitude === null)) fail(back, "Enter both latitude and longitude, or leave both blank");
+  const { error } = await session.supabase.from("workers").update({ postcode: postcode || null, latitude, longitude }).eq("id", workerId).eq("agency_id", session.membership.agency_id);
+  if (error) fail(back, friendlyError(error));
+  revalidatePath(back);
+  redirect(`${back}?notice=Location saved`);
+}
+
+export async function approveRequest(formData: FormData) {
+  const session = await requireRole(SCHEDULER_ROLES);
+  await requireWritable(session, "/agency/bookings");
+  const requestId = Number(formData.get("requestId"));
+  const pay = Number(formData.get("payRate"));
+  const charge = Number(formData.get("chargeRate"));
+  const { data, error } = await session.supabase.rpc("approve_booking_request", { p_request_id: requestId, p_pay: pay, p_charge: charge });
+  if (error || !data) fail("/agency/bookings", error ? friendlyError(error) : "Request could not be approved");
+  revalidatePath("/agency/bookings");
+  redirect(`/agency/bookings/${data}?notice=Request approved`);
+}
+
+export async function declineRequest(formData: FormData) {
+  const session = await requireRole(SCHEDULER_ROLES);
+  await requireWritable(session, "/agency/bookings");
+  const requestId = Number(formData.get("requestId"));
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (reason.length < 2) fail("/agency/bookings", "Give a reason for declining");
+  const { error } = await session.supabase.rpc("decline_booking_request", { p_request_id: requestId, p_reason: reason });
+  if (error) fail("/agency/bookings", friendlyError(error));
+  revalidatePath("/agency/bookings");
+  redirect("/agency/bookings?notice=Request declined");
+}
+
 export async function offerWorker(formData: FormData) {
   const session = await requireRole(SCHEDULER_ROLES);
   await requireWritable(session, `/agency/bookings/${Number(formData.get("bookingId")) || ""}`);

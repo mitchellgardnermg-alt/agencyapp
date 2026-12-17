@@ -409,6 +409,114 @@ async function main() {
     throw new Error(`Cancelled booking was ${cancelledBooking.status}`);
   }
 
+  const copySourceId = (await client.query(
+    `insert into public.bookings (agency_id, client_id, venue_id, job_role_id, status, starts_at, ends_at, break_minutes, workers_required, pay_rate, charge_rate)
+     values ($1, $2, $3, $4, 'unfilled', now() + interval '12 days', now() + interval '12 days 6 hours', 30, 2, 12.50, 18.50) returning id`,
+    [agencyId, clientId, venueId, roleId],
+  )).rows[0].id;
+  await become(ownerId);
+  const copiedId = (await client.query(
+    `select public.copy_booking($1, now() + interval '13 days', now() + interval '13 days 6 hours') as id`,
+    [copySourceId],
+  )).rows[0].id;
+  const repeated = (await client.query(`select public.repeat_booking($1, 2) as n`, [copySourceId])).rows[0].n;
+  if (Number(repeated) !== 2) throw new Error(`Repeat created ${repeated} bookings`);
+  const copied = (await client.query(`select workers_required, status from public.bookings where id = $1`, [copiedId])).rows[0];
+  if (copied.workers_required !== 2 || copied.status !== "unfilled") throw new Error(`Copied booking was ${copied.status}`);
+  await client.query("reset role");
+
+  const rankWorkerId = (await client.query(
+    `insert into public.workers (agency_id, display_name, employee_number, email, status, latitude, longitude)
+     values ($1, 'Alex Helper', 'SP-2099', 'alex@example.com', 'active', 51.52, -0.10) returning id`,
+    [agencyId],
+  )).rows[0].id;
+  await client.query(
+    `insert into public.worker_roles (agency_id, worker_id, job_role_id, pay_rate) values ($1, $2, $3, 13.00)`,
+    [agencyId, rankWorkerId, roleId],
+  );
+  await client.query(
+    `update public.workers set latitude = 51.5074, longitude = -0.1278 where id = $1`,
+    [workerId],
+  );
+  const otherRtw = (await client.query(
+    `insert into public.worker_documents (agency_id, worker_id, document_type, status, share_code, checked_on)
+     values ($1, $2, 'right_to_work', 'pending', 'W87654321', (now() at time zone 'Europe/London')::date) returning id`,
+    [agencyId, rankWorkerId],
+  )).rows[0].id;
+  const otherHygiene = (await client.query(
+    `insert into public.worker_documents (agency_id, worker_id, document_type, status, storage_path, expires_on)
+     values ($1, $2, 'food_hygiene_l2', 'pending', $3, '2027-05-01') returning id`,
+    [agencyId, rankWorkerId, `${agencyId}/${rankWorkerId}/hygiene.pdf`],
+  )).rows[0].id;
+  await client.query(`select public.verify_worker_document($1, 'approve')`, [otherRtw]);
+  await client.query(`select public.verify_worker_document($1, 'approve')`, [otherHygiene]);
+  await client.query(
+    `insert into public.availability (agency_id, worker_id, starts_at, ends_at, kind)
+     select $1, $2, starts_at - interval '1 hour', ends_at + interval '1 hour', 'available' from public.bookings where id = $3`,
+    [agencyId, workerId, copySourceId],
+  );
+  await client.query(
+    `insert into public.availability (agency_id, worker_id, starts_at, ends_at, kind)
+     select $1, $2, starts_at - interval '1 hour', ends_at + interval '1 hour', 'available' from public.bookings where id = $3`,
+    [agencyId, rankWorkerId, copySourceId],
+  );
+  await become(ownerId);
+  const ranked = (await client.query(
+    `select worker_id, distance_miles from public.get_assignment_candidates($1) where eligibility_status = 'eligible' order by distance_miles nulls last`,
+    [copySourceId],
+  )).rows;
+  if (ranked.length < 2 || ranked[0].worker_id !== String(workerId) && Number(ranked[0].worker_id) !== Number(workerId)) {
+    throw new Error(`Nearest eligible worker was ${ranked[0]?.worker_id}`);
+  }
+  const offeredCount = (await client.query(
+    `select public.offer_workers($1, $2::bigint[]) as n`,
+    [copySourceId, [workerId, rankWorkerId]],
+  )).rows[0].n;
+  if (Number(offeredCount) !== 2) throw new Error(`Multi-offer returned ${offeredCount}`);
+  await client.query("reset role");
+  const pendingOffers = (await client.query(
+    `select id, worker_id from public.shift_offers where shift_position_id in (select id from public.shift_positions where booking_id = $1) and status = 'pending'`,
+    [copySourceId],
+  )).rows;
+  const samOffer = pendingOffers.find((row) => Number(row.worker_id) === Number(workerId));
+  if (!samOffer) throw new Error("The first worker was not offered");
+  await become(workerUserId);
+  const won = (await client.query(`select public.respond_to_shift_offer($1, 'accept') as status`, [samOffer.id])).rows[0].status;
+  await client.query("reset role");
+  if (won !== "accepted") throw new Error(`First accept returned ${won}`);
+  const loser = (await client.query(
+    `select status from public.shift_offers where shift_position_id in (select id from public.shift_positions where booking_id = $1) and worker_id = $2`,
+    [copySourceId, rankWorkerId],
+  )).rows[0];
+  if (loser.status !== "withdrawn") throw new Error(`The other offer was ${loser.status}`);
+
+  await become(clientUserId);
+  const requestId = (await client.query(
+    `select public.submit_booking_request($1, $2, now() + interval '15 days', now() + interval '15 days 6 hours', 2, 30, 'Extra hands') as id`,
+    [venueId, roleId],
+  )).rows[0].id;
+  await client.query("reset role");
+  const requestNotes = (await client.query(
+    `select count(*)::int as n from public.notifications where agency_id = $1 and type = 'request'`,
+    [agencyId],
+  )).rows[0].n;
+  if (requestNotes < 1) throw new Error("Agency was not notified of the booking request");
+  await become(ownerId);
+  const approvedBooking = (await client.query(
+    `select public.approve_booking_request($1, 12.50, 18.50) as id`,
+    [requestId],
+  )).rows[0].id;
+  await client.query("reset role");
+  const approved = (await client.query(`select status, booking_id from public.booking_requests where id = $1`, [requestId])).rows[0];
+  if (approved.status !== "approved" || Number(approved.booking_id) !== Number(approvedBooking)) {
+    throw new Error(`Request approval was ${approved.status}`);
+  }
+  const approvalNote = (await client.query(
+    `select count(*)::int as n from public.notifications where user_id = $1 and type = 'approval'`,
+    [clientUserId],
+  )).rows[0].n;
+  if (approvalNote < 1) throw new Error("Client was not told the request was approved");
+
   const zeroBookingId = (await client.query(
     `insert into public.bookings (agency_id, client_id, venue_id, job_role_id, status, starts_at, ends_at, break_minutes, workers_required, pay_rate, charge_rate)
      values ($1, $2, $3, $4, 'fully_staffed', now() + interval '8 days', now() + interval '8 days 4 hours', 0, 1, 12.50, 18.50) returning id`,
@@ -607,6 +715,12 @@ async function main() {
     "public.cancel_booking(bigint,text)",
     "public.worker_drop_shift(bigint,text)",
     "public.set_dropout_cutoff(integer)",
+    "public.copy_booking(bigint,timestamptz,timestamptz)",
+    "public.repeat_booking(bigint,integer)",
+    "public.offer_workers(bigint,bigint[])",
+    "public.submit_booking_request(bigint,bigint,timestamptz,timestamptz,integer,integer,text)",
+    "public.approve_booking_request(bigint,numeric,numeric)",
+    "public.decline_booking_request(bigint,text)",
   ];
   const serviceOnly = [
     "public.expire_and_cascade_offers()",
