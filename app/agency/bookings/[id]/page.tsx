@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { assignWorker, cancelBooking, offerWorker, updateBooking } from "@/app/agency/actions";
+import { assignWorker, cancelBooking, copyBooking, offerSelected, offerWorker, repeatBooking, updateBooking } from "@/app/agency/actions";
 import { Flash } from "@/components/flash";
 import { wallDateTime } from "@/lib/dates";
 import { formatPounds, formatWhen, labelStatus } from "@/lib/format";
@@ -91,13 +91,48 @@ export default async function BookingDetailPage({ params, searchParams }: { para
           <div className="modalfoot wide2"><button className="secondary" type="submit">Cancel booking</button></div>
         </form>
       )}
+      {canChange && (
+        <>
+          <form action={copyBooking} className="card form">
+            <h3 className="wide2">Copy this booking</h3>
+            <p className="wide2">Makes one new unfilled booking with the same client, venue, role, rates and headcount.</p>
+            <input type="hidden" name="bookingId" value={booking.id} />
+            <label>Date<input name="date" type="date" required defaultValue={wall.date} /></label>
+            <label>Start<input name="start" type="time" required defaultValue={wall.time} /></label>
+            <label>End<input name="end" type="time" required defaultValue={endWall.time} /></label>
+            <div className="modalfoot wide2"><button className="secondary" type="submit">Copy booking</button></div>
+          </form>
+          <form action={repeatBooking} className="card form">
+            <h3 className="wide2">Repeat weekly</h3>
+            <p className="wide2">Adds the same shift for the next few weeks. Weeks already in the past are skipped.</p>
+            <input type="hidden" name="bookingId" value={booking.id} />
+            <label>Weeks<input name="weeks" type="number" min={1} max={12} required defaultValue={4} /></label>
+            <div className="modalfoot"><button className="secondary" type="submit">Repeat</button></div>
+          </form>
+        </>
+      )}
+      {canAssign && (
+        <form action={offerSelected} className="card">
+          <input type="hidden" name="bookingId" value={booking.id} />
+          <h3>Offer to several workers</h3>
+          <p>The first person to accept is booked. The other offers are withdrawn.</p>
+          {(candidates ?? []).filter((candidate: { eligibility_status: string }) => candidate.eligibility_status === "eligible").length === 0 && <p>No eligible workers to offer.</p>}
+          {(candidates ?? []).filter((candidate: { eligibility_status: string }) => candidate.eligibility_status === "eligible").map((candidate: { worker_id: number; display_name: string; distance_miles?: number | null }) => (
+            <label className="matchrow" key={candidate.worker_id}>
+              <input type="checkbox" name="workerId" value={candidate.worker_id} />
+              <div className="grow"><b>{candidate.display_name}</b><span>{candidate.distance_miles == null ? "Distance unknown" : `${Number(candidate.distance_miles).toFixed(1)} miles`}</span></div>
+            </label>
+          ))}
+          <div className="modalfoot"><button className="primary" type="submit">Offer selected</button></div>
+        </form>
+      )}
       {canAssign && (
         <form action={assignWorker} className="card">
           <input type="hidden" name="bookingId" value={booking.id} />
           <h3>Assign a worker</h3>
           <p>Right to work, in-date food hygiene and a covering availability window are required. An offer expires after four hours, then the next eligible person is offered the shift.</p>
           {(candidates ?? []).length === 0 && <p>No workers have been added yet.</p>}
-          {(candidates ?? []).map((candidate: { worker_id: number; display_name: string; eligibility_status: string; eligibility_reason: string }) => {
+          {(candidates ?? []).map((candidate: { worker_id: number; display_name: string; eligibility_status: string; eligibility_reason: string; distance_miles?: number | null }) => {
             const blocked = candidate.eligibility_status === "ineligible" || candidate.eligibility_status === "declined";
             const pill = candidate.eligibility_status === "eligible" ? "teal" : candidate.eligibility_status === "declined" ? "amber" : "red";
             return (
@@ -105,7 +140,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
                 <input type="radio" name="workerId" value={candidate.worker_id} disabled={blocked} />
                 <div className="grow">
                   <b>{candidate.display_name}</b>
-                  <span>{candidate.eligibility_reason}</span>
+                  <span>{candidate.eligibility_reason}{candidate.distance_miles == null ? "" : ` · ${Number(candidate.distance_miles).toFixed(1)} miles`}</span>
                 </div>
                 <span className={`pill ${pill}`}>{candidate.eligibility_status === "declined" ? "Declined" : candidate.eligibility_status}</span>
               </label>

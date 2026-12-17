@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { resendWorkerLink, reviewDocument } from "@/app/agency/actions";
+import { resendWorkerLink, reviewDocument, saveWorkerLocation } from "@/app/agency/actions";
 import { DocumentForm } from "@/components/document-form";
 import { Flash } from "@/components/flash";
 import { documentExpiryState } from "@/lib/domain/assignment";
@@ -15,7 +15,7 @@ export default async function WorkerPage({ params, searchParams }: { params: Pro
   const query = await searchParams;
   const session = await requireRole(STAFF_ROLES);
   const workerId = Number(id);
-  const { data: worker } = await must(session.supabase.from("workers").select("id, display_name, email, phone, status, right_to_work_status, employee_number, preferred_locations, worker_roles(pay_rate, job_roles(name))").eq("id", workerId).eq("agency_id", session.membership.agency_id).maybeSingle());
+  const { data: worker } = await must(session.supabase.from("workers").select("id, display_name, email, phone, status, right_to_work_status, employee_number, preferred_locations, postcode, latitude, longitude, worker_roles(pay_rate, job_roles(name))").eq("id", workerId).eq("agency_id", session.membership.agency_id).maybeSingle());
   if (!worker) notFound();
   const { data: documents } = await must(session.supabase.from("worker_documents").select("id, document_type, status, share_code, checked_on, expires_on, storage_path, created_at").eq("worker_id", worker.id).order("created_at", { ascending: false }));
   const today = londonToday();
@@ -36,6 +36,17 @@ export default async function WorkerPage({ params, searchParams }: { params: Pro
         <h3>Roles and pay</h3>
         {(worker.worker_roles ?? []).map((role, index) => <p key={index}>{one(role.job_roles)?.name} · £{Number(role.pay_rate).toFixed(2)} per hour</p>)}
         {(worker.worker_roles ?? []).length === 0 && <p>No role rate yet.</p>}
+        {canInvite && (
+          <form action={saveWorkerLocation} className="form">
+            <h3 className="wide2">Location</h3>
+            <p className="wide2">Optional. Used to rank this worker by distance to the venue. Leave the map point blank if you only have a postcode.</p>
+            <input type="hidden" name="workerId" value={worker.id} />
+            <label>Postcode<input name="postcode" defaultValue={worker.postcode ?? ""} maxLength={12} /></label>
+            <label>Latitude<input name="latitude" type="number" step="0.000001" defaultValue={worker.latitude ?? ""} /></label>
+            <label>Longitude<input name="longitude" type="number" step="0.000001" defaultValue={worker.longitude ?? ""} /></label>
+            <div className="modalfoot wide2"><button className="secondary" type="submit">Save location</button></div>
+          </form>
+        )}
         {canInvite && worker.email && (
           <form action={resendWorkerLink}>
             <input type="hidden" name="workerId" value={worker.id} />

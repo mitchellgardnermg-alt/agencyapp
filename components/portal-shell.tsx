@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { Bell, Building2, CalendarClock, CalendarDays, CalendarRange, CircleDollarSign, FileCheck2, Inbox, LayoutDashboard, Menu, ShieldCheck, UserRound, Users, WalletCards, X } from "lucide-react";
+import { Bell, Building2, CalendarClock, CalendarDays, CalendarRange, CircleDollarSign, FileCheck2, Inbox, LayoutDashboard, Menu, ScrollText, ShieldCheck, UserRound, Users, WalletCards, X } from "lucide-react";
 import { signOut } from "@/app/auth/login/actions";
 
 type Portal = "agency" | "employee" | "client";
@@ -18,6 +18,7 @@ const NAV: Record<Portal, { href: string; label: string; icon: typeof LayoutDash
     { href: "/agency/timesheets", label: "Timesheets", icon: FileCheck2 },
     { href: "/agency/compliance", label: "Compliance", icon: ShieldCheck },
     { href: "/agency/finance", label: "Finance", icon: WalletCards },
+    { href: "/agency/audit", label: "Audit", icon: ScrollText },
   ],
   employee: [
     { href: "/employee/dashboard", label: "Home", icon: LayoutDashboard },
@@ -51,7 +52,7 @@ function agencyLinks(role: string | undefined) {
   if (role === "finance") {
     return NAV.agency.filter((link) => ["/agency/dashboard", "/agency/timesheets", "/agency/finance"].includes(link.href));
   }
-  if (role === "scheduler") return NAV.agency.filter((link) => link.href !== "/agency/finance");
+  if (role === "scheduler") return NAV.agency.filter((link) => link.href !== "/agency/finance" && link.href !== "/agency/audit");
   return NAV.agency;
 }
 
