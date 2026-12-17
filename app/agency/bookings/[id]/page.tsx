@@ -16,7 +16,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
   const query = await searchParams;
   const bookingId = Number(id);
   const session = await requireRole(STAFF_ROLES);
-  const bookingSelect = "id, client_id, venue_id, job_role_id, starts_at, ends_at, status, workers_required, pay_rate, charge_rate, break_minutes, uniform_requirements, cancellation_reason, clients(company_name), venues(name), job_roles(name), shift_positions(id, status, position_number, pay_rate, no_show_recorded_at, workers!shift_positions_assigned_worker_id_fkey(display_name, profiles(avatar_path)))";
+  const bookingSelect = "id, client_id, venue_id, job_role_id, starts_at, ends_at, status, offer_mode, workers_required, pay_rate, charge_rate, break_minutes, uniform_requirements, cancellation_reason, clients(company_name), venues(name), job_roles(name), shift_positions(id, status, position_number, pay_rate, no_show_recorded_at, workers!shift_positions_assigned_worker_id_fkey(display_name, profiles(avatar_path)))";
   const fallbackSelect = "id, client_id, venue_id, job_role_id, starts_at, ends_at, status, workers_required, pay_rate, charge_rate, break_minutes, uniform_requirements, cancellation_reason, clients(company_name), venues(name), job_roles(name), shift_positions(id, status, position_number, pay_rate, workers!shift_positions_assigned_worker_id_fkey(display_name, profiles(avatar_path)))";
   const fullBooking = await session.supabase.from("bookings").select(bookingSelect).eq("id", bookingId).eq("agency_id", session.membership.agency_id).maybeSingle();
   const { data: booking, error: bookingError } = fullBooking.error && missingDatabaseChange(fullBooking.error)
@@ -227,7 +227,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
         <form action={assignWorker} className="card">
           <input type="hidden" name="bookingId" value={booking.id} />
           <h3>Assign a worker</h3>
-          <p>Right to work, in-date food hygiene and a covering availability window are required. An offer expires after four hours, then the next eligible person is offered the shift.</p>
+          <p>{"offer_mode" in booking && booking.offer_mode === "automatic" ? "Role-matched offers are being sent automatically. You can still assign an eligible worker directly." : "You can choose workers directly or send offers from this booking."} Right to work, in-date food hygiene and a covering availability window are required.</p>
           {(candidates ?? []).length === 0 && <p>No workers have been added yet.</p>}
           {(candidates ?? []).map((candidate: { worker_id: number; display_name: string; eligibility_status: string; eligibility_reason: string; distance_miles?: number | null }) => {
             const blocked = candidate.eligibility_status === "ineligible" || candidate.eligibility_status === "declined";

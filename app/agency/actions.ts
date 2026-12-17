@@ -48,6 +48,7 @@ const bookingSchema = z.object({
   payRate: z.coerce.number().min(0).max(500),
   chargeRate: z.coerce.number().min(0).max(1000),
   instructions: z.string().trim().max(1000).optional().default(""),
+  dispatchMode: z.enum(["automatic", "manual"]).default("automatic"),
 });
 
 const shareCode = z.string().trim().transform((value) => value.replace(/\s+/g, "").toUpperCase()).refine((value) => value === "" || /^[A-Z0-9]{6,12}$/.test(value), "Enter a share code of 6 to 12 letters and numbers");
@@ -170,10 +171,32 @@ export async function createBooking(formData: FormData) {
     charge_rate: input.chargeRate,
     uniform_requirements: input.instructions || null,
     description: "Created in ShiftPilot",
+    offer_mode: input.dispatchMode,
   }).select("id").single();
   if (error || !data) fail("/agency/bookings", error ? friendlyError(error) : "Booking could not be created");
   revalidatePath("/agency/bookings");
-  redirect(`/agency/bookings/${data.id}?notice=Booking created`);
+  const notice = input.dispatchMode === "automatic"
+    ? "Booking created and role-matched offers sent"
+    : "Booking created. Choose a worker to assign below";
+  redirect(`/agency/bookings/${data.id}?notice=${encodeURIComponent(notice)}`);
+}
+
+export async function updateWorkerRoles(formData: FormData) {
+  const session = await requireRole(SCHEDULER_ROLES);
+  const workerId = Number(formData.get("workerId"));
+  await requireWritable(session, `/agency/people/${workerId || ""}`);
+  if (!workerId) fail("/agency/people", "Choose a worker");
+  const selectedIds = formData.getAll("roleIds").map(Number).filter((id) => Number.isInteger(id) && id > 0);
+  if (selectedIds.length === 0) fail(`/agency/people/${workerId}`, "Select at least one role for this worker");
+  const roles = selectedIds.map((roleId) => ({ role_id: roleId, pay_rate: Number(formData.get(`payRate_${roleId}`)) }));
+  if (roles.some((role) => !Number.isFinite(role.pay_rate) || role.pay_rate < 0 || role.pay_rate > 500)) {
+    fail(`/agency/people/${workerId}`, "Enter a valid hourly pay rate for every selected role");
+  }
+  const { error } = await session.supabase.rpc("set_worker_roles", { p_worker_id: workerId, p_roles: roles });
+  if (error) fail(`/agency/people/${workerId}`, friendlyError(error));
+  revalidatePath(`/agency/people/${workerId}`);
+  revalidatePath("/agency/people");
+  redirect(`/agency/people/${workerId}?notice=Worker roles and offer eligibility updated`);
 }
 
 const editSchema = z.object({

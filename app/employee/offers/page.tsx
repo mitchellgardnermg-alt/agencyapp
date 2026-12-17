@@ -5,6 +5,7 @@ import { friendlyError } from "@/lib/errors";
 import { formatPounds, formatWhen, labelStatus } from "@/lib/format";
 import { requireRole } from "@/lib/session";
 import { z } from "zod";
+import { OfferRealtimeRefresh } from "@/components/live-offer-inbox";
 
 const offerSchema = z.object({
   id: z.number(),
@@ -44,6 +45,7 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
   return (
     <>
       <Flash error={params.error} notice={params.notice} />
+      {session.membership.worker_id && <OfferRealtimeRefresh workerId={session.membership.worker_id} />}
       {error && <p className="form-error">{friendlyError(error)}</p>}
       {openError && <p className="form-error">{friendlyError(openError)}</p>}
       {!offers.success && <p className="form-error">Offers could not be read.</p>}

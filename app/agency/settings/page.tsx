@@ -104,6 +104,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
       <div className="card">
         <h3>Job roles</h3>
+        <p>These roles control which bookings a worker can receive. Open a worker from People to select one or more roles and set their pay rate for each.</p>
         {(roles ?? []).map((role) => (
           <form action={saveRoleRates} className="form" key={role.id}>
             <input type="hidden" name="roleId" value={role.id} />

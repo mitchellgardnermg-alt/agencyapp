@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { resendWorkerLink, reviewDocument, saveWorkerLocation } from "@/app/agency/actions";
+import { resendWorkerLink, reviewDocument, saveWorkerLocation, updateWorkerRoles } from "@/app/agency/actions";
 import { DocumentForm } from "@/components/document-form";
 import { Flash } from "@/components/flash";
 import { QualificationList } from "@/components/qualification-list";
@@ -20,10 +20,11 @@ export default async function WorkerPage({ params, searchParams }: { params: Pro
   const query = await searchParams;
   const session = await requireRole(STAFF_ROLES);
   const workerId = Number(id);
-  const fullWorker = await session.supabase.from("workers").select("id, display_name, email, phone, status, right_to_work_status, employee_number, preferred_locations, max_travel_miles, date_of_birth, postcode, latitude, longitude, address, emergency_contact, profiles(avatar_path), worker_roles(pay_rate, job_roles(name))").eq("id", workerId).eq("agency_id", session.membership.agency_id).maybeSingle();
+  const fullWorker = await session.supabase.from("workers").select("id, display_name, email, phone, status, right_to_work_status, employee_number, preferred_locations, max_travel_miles, date_of_birth, postcode, latitude, longitude, address, emergency_contact, profiles(avatar_path), worker_roles(job_role_id, pay_rate, job_roles(name))").eq("id", workerId).eq("agency_id", session.membership.agency_id).maybeSingle();
   const { data: worker } = fullWorker.error && missingDatabaseChange(fullWorker.error)
-    ? await must(session.supabase.from("workers").select("id, display_name, email, phone, status, right_to_work_status, employee_number, preferred_locations, max_travel_miles, postcode, latitude, longitude, address, emergency_contact, profiles(avatar_path), worker_roles(pay_rate, job_roles(name))").eq("id", workerId).eq("agency_id", session.membership.agency_id).maybeSingle())
+    ? await must(session.supabase.from("workers").select("id, display_name, email, phone, status, right_to_work_status, employee_number, preferred_locations, max_travel_miles, postcode, latitude, longitude, address, emergency_contact, profiles(avatar_path), worker_roles(job_role_id, pay_rate, job_roles(name))").eq("id", workerId).eq("agency_id", session.membership.agency_id).maybeSingle())
     : await must(Promise.resolve(fullWorker));
+  const { data: allRoles } = await must(session.supabase.from("job_roles").select("id, name, active").eq("agency_id", session.membership.agency_id).eq("active", true).order("name"));
   if (!worker) notFound();
   const { data: documents } = await must(session.supabase.from("worker_documents").select("id, document_type, status, share_code, checked_on, expires_on, storage_path, created_at").eq("worker_id", worker.id).order("created_at", { ascending: false }));
   const timeZone = await loadAgencyTimeZone(session.supabase, session.membership.agency_id);
@@ -59,8 +60,28 @@ export default async function WorkerPage({ params, searchParams }: { params: Pro
         <p>{(worker.preferred_locations ?? []).length > 0 ? `Works in ${(worker.preferred_locations ?? []).join(", ")}` : "No preferred areas on file."}{worker.max_travel_miles != null ? ` · up to ${worker.max_travel_miles} miles` : ""}</p>
         <p>{emergencyLine(worker.emergency_contact) || "No emergency contact on file."}</p>
         <h3>Roles and pay</h3>
-        {(worker.worker_roles ?? []).map((role, index) => <p key={index}>{one(role.job_roles)?.name} · £{Number(role.pay_rate).toFixed(2)} per hour</p>)}
-        {(worker.worker_roles ?? []).length === 0 && <p>No role rate yet.</p>}
+        <p>Bookings are only offered to this worker when the booking role is selected here.</p>
+        {canInvite ? (
+          <form action={updateWorkerRoles} className="role-grid">
+            <input type="hidden" name="workerId" value={worker.id} />
+            {(allRoles ?? []).map((role) => {
+              const assigned = (worker.worker_roles ?? []).find((workerRole) => workerRole.job_role_id === role.id);
+              return (
+                <label className="role-option" key={role.id}>
+                  <input name="roleIds" type="checkbox" value={role.id} defaultChecked={Boolean(assigned)} />
+                  <span className="grow"><b>{role.name}</b><small>Eligible for {role.name} offers</small></span>
+                  <span>£ <input aria-label={`${role.name} hourly pay`} name={`payRate_${role.id}`} type="number" min={0} max={500} step="0.25" defaultValue={Number(assigned?.pay_rate ?? 12.5).toFixed(2)} /></span>
+                </label>
+              );
+            })}
+            <button className="primary" type="submit">Save roles and offer eligibility</button>
+          </form>
+        ) : (
+          <>
+            {(worker.worker_roles ?? []).map((role, index) => <p key={index}>{one(role.job_roles)?.name} · £{Number(role.pay_rate).toFixed(2)} per hour</p>)}
+            {(worker.worker_roles ?? []).length === 0 && <p>No role rate yet.</p>}
+          </>
+        )}
         {canInvite && (
           <form action={saveWorkerLocation} className="form">
             <h3 className="wide2">Location</h3>

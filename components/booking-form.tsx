@@ -71,6 +71,17 @@ export function BookingForm({
       <label>Default pay (£/hour)<input name="payRate" type="number" min={0} step="0.25" value={payRate} onChange={(event) => setPayRate(event.target.value)} required /></label>
       <label>Client charge (£/hour)<input name="chargeRate" type="number" min={0} step="0.25" value={chargeRate} onChange={(event) => setChargeRate(event.target.value)} required /></label>
       <label className="wide2">Instructions<textarea name="instructions" placeholder="Uniform, entrance, who to ask for" /></label>
+      <fieldset className="wide2 dispatch-options">
+        <legend>How should this booking be filled?</legend>
+        <label>
+          <input name="dispatchMode" type="radio" value="automatic" defaultChecked />
+          <span><b>Send offers automatically</b><small>Immediately offer each position to the best available worker whose profile includes the selected role.</small></span>
+        </label>
+        <label>
+          <input name="dispatchMode" type="radio" value="manual" />
+          <span><b>Assign workers myself</b><small>Create the booking without sending offers, then choose workers on the booking page.</small></span>
+        </label>
+      </fieldset>
       {!venueChoices.length && <p className="form-error">This client has no venue yet. Add one on the client page.</p>}
       <div className="modalfoot"><button className="primary" type="submit" disabled={!venueChoices.length}>Create booking</button></div>
     </form>
