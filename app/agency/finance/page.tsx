@@ -1,7 +1,7 @@
 import { issueInvoice, raiseInvoice } from "@/app/agency/actions";
 import { linePence } from "@/lib/domain/money";
 import { Flash } from "@/components/flash";
-import { formatPence, formatWhen, payForMinutes } from "@/lib/format";
+import { formatPence, formatWhen, invoiceStatusLabel, payForMinutes } from "@/lib/format";
 import { one } from "@/lib/rows";
 import { requireRole } from "@/lib/session";
 import { must } from "@/lib/errors";
@@ -22,7 +22,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   return (
     <>
       <Flash error={params.error} notice={params.notice} />
-      <div className="intro"><div><h2>Finance</h2><p>Wages, charges and invoices use only timesheets the client approved and the agency locked.</p></div>{canBill && <a className="secondary" href="/api/payroll">Download payroll CSV</a>}</div>
+      <div className="intro"><div><h2>Finance</h2><p>Wages, charges and invoices use only timesheets the client approved and the agency locked.</p></div>{canBill && <div className="tools"><a className="secondary" href="/api/payroll">Payroll CSV</a><a className="secondary" href="/api/payroll?format=generic">Generic payroll</a><a className="secondary" href="/api/payroll?format=xero">Xero-style</a></div>}</div>
       {canBill && (
         <form action={raiseInvoice} className="card form">
           <label>Client
@@ -38,7 +38,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
         {(invoices ?? []).length === 0 && <p>No invoices yet.</p>}
         {(invoices ?? []).map((invoice) => (
           <div className="invoice" key={invoice.id}>
-            <div className="grow"><b>{invoice.invoice_number}</b><span>{one(invoice.clients)?.company_name} · {invoice.status}</span></div>
+            <div className="grow"><b>{invoice.invoice_number}</b><span>{one(invoice.clients)?.company_name} · {invoiceStatusLabel(invoice.status)}</span></div>
             <strong>{formatPence(Math.round(Number(invoice.total) * 100))}</strong>
             {canBill && invoice.status === "draft" && (
               <form action={issueInvoice}>

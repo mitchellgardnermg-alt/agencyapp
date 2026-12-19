@@ -1,23 +1,38 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { assignWorker, offerWorker } from "@/app/agency/actions";
+import { assignWorker, cancelBooking, copyBooking, offerSelected, offerWorker, repeatBooking, updateBooking } from "@/app/agency/actions";
 import { Flash } from "@/components/flash";
+import { wallDateTime } from "@/lib/dates";
 import { formatPounds, formatWhen, labelStatus } from "@/lib/format";
 import { one } from "@/lib/rows";
 import { requireRole, SCHEDULER_ROLES, STAFF_ROLES } from "@/lib/session";
+import { must } from "@/lib/errors";
 
 export default async function BookingDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; notice?: string }> }) {
   const { id } = await params;
   const query = await searchParams;
   const bookingId = Number(id);
   const session = await requireRole(STAFF_ROLES);
-  const { data: booking, error: bookingError } = await session.supabase.from("bookings").select("id, starts_at, ends_at, status, workers_required, pay_rate, charge_rate, break_minutes, uniform_requirements, clients(company_name), venues(name), job_roles(name), shift_positions(id, status, position_number, pay_rate, workers!shift_positions_assigned_worker_id_fkey(display_name))").eq("id", bookingId).eq("agency_id", session.membership.agency_id).maybeSingle();
+  const { data: booking, error: bookingError } = await session.supabase.from("bookings").select("id, client_id, venue_id, job_role_id, starts_at, ends_at, status, workers_required, pay_rate, charge_rate, break_minutes, uniform_requirements, cancellation_reason, clients(company_name), venues(name), job_roles(name), shift_positions(id, status, position_number, pay_rate, workers!shift_positions_assigned_worker_id_fkey(display_name))").eq("id", bookingId).eq("agency_id", session.membership.agency_id).maybeSingle();
   if (bookingError) throw new Error(bookingError.message);
   if (!booking) notFound();
   const canAssign = (SCHEDULER_ROLES as readonly string[]).includes(session.membership.role) && ["unfilled", "partially_filled"].includes(booking.status);
-  const { data: candidates, error } = canAssign
-    ? await session.supabase.rpc("get_assignment_candidates", { p_booking_id: bookingId })
-    : { data: [], error: null };
+  const canChange = (SCHEDULER_ROLES as readonly string[]).includes(session.membership.role) && !["cancelled", "completed", "in_progress"].includes(booking.status);
+  const [{ data: candidates, error }, { data: agency }, { data: venues }, { data: roles }] = await Promise.all([
+    canAssign
+      ? session.supabase.rpc("get_assignment_candidates", { p_booking_id: bookingId })
+      : Promise.resolve({ data: [], error: null }),
+    must(session.supabase.from("agencies").select("timezone").eq("id", session.membership.agency_id).single()),
+    canChange
+      ? must(session.supabase.from("venues").select("id, name").eq("agency_id", session.membership.agency_id).eq("client_id", booking.client_id).order("name"))
+      : Promise.resolve({ data: [] }),
+    canChange
+      ? must(session.supabase.from("job_roles").select("id, name").eq("agency_id", session.membership.agency_id).eq("active", true).order("name"))
+      : Promise.resolve({ data: [] }),
+  ]);
+  const timeZone = agency?.timezone || "Europe/London";
+  const wall = wallDateTime(booking.starts_at, timeZone);
+  const endWall = wallDateTime(booking.ends_at, timeZone);
 
   return (
     <>
@@ -25,7 +40,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
       <div className="intro">
         <div>
           <h2>{one(booking.clients)?.company_name}</h2>
-          <p>{one(booking.venues)?.name} · {one(booking.job_roles)?.name} · {formatWhen(booking.starts_at)} – {formatWhen(booking.ends_at)}</p>
+          <p>{one(booking.venues)?.name} · {one(booking.job_roles)?.name} · {formatWhen(booking.starts_at, timeZone)} – {formatWhen(booking.ends_at, timeZone)}</p>
         </div>
         <Link className="secondary" href="/agency/bookings">All bookings</Link>
       </div>
@@ -34,6 +49,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
         <div className="metric"><span>Default pay</span><b>{formatPounds(Number(booking.pay_rate))}</b><small>Used only if the worker has no role rate</small></div>
         <div className="metric"><span>Charge</span><b>{formatPounds(Number(booking.charge_rate))}</b><small>Per hour billed to the client</small></div>
       </div>
+      {booking.cancellation_reason && <p className="form-error">Cancelled: {booking.cancellation_reason}</p>}
       <div className="card">
         <h3>Positions</h3>
         {(booking.shift_positions ?? []).sort((a, b) => a.position_number - b.position_number).map((position) => (
@@ -44,22 +60,92 @@ export default async function BookingDetailPage({ params, searchParams }: { para
         ))}
         {booking.uniform_requirements && <p>{booking.uniform_requirements}</p>}
       </div>
+      {canChange && (
+        <form action={updateBooking} className="card form">
+          <h3 className="wide2">Change this booking</h3>
+          <p className="wide2">Times use {timeZone}. Reducing the headcount cancels unfilled places. Assigned workers are told in the app when the time, role or venue changes.</p>
+          <input type="hidden" name="bookingId" value={booking.id} />
+          <label>Date<input name="date" type="date" required defaultValue={wall.date} /></label>
+          <label>Start<input name="start" type="time" required defaultValue={wall.time} /></label>
+          <label>End<input name="end" type="time" required defaultValue={endWall.time} /></label>
+          <label>Role
+            <select name="roleId" defaultValue={booking.job_role_id}>
+              {(roles ?? []).map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+            </select>
+          </label>
+          <label>Venue
+            <select name="venueId" defaultValue={booking.venue_id}>
+              {(venues ?? []).map((venue) => <option key={venue.id} value={venue.id}>{venue.name}</option>)}
+            </select>
+          </label>
+          <label>Headcount<input name="needed" type="number" min={1} max={50} required defaultValue={booking.workers_required} /></label>
+          <div className="modalfoot wide2"><button className="primary" type="submit">Save changes</button></div>
+        </form>
+      )}
+      {canChange && (
+        <form action={cancelBooking} className="card form">
+          <h3 className="wide2">Cancel this booking</h3>
+          <p className="wide2">Open offers are withdrawn and assigned workers are taken off the shift. They see the reason in the app.</p>
+          <input type="hidden" name="bookingId" value={booking.id} />
+          <label className="wide2">Reason<input name="reason" required minLength={2} maxLength={240} /></label>
+          <div className="modalfoot wide2"><button className="secondary" type="submit">Cancel booking</button></div>
+        </form>
+      )}
+      {canChange && (
+        <>
+          <form action={copyBooking} className="card form">
+            <h3 className="wide2">Copy this booking</h3>
+            <p className="wide2">Makes one new unfilled booking with the same client, venue, role, rates and headcount.</p>
+            <input type="hidden" name="bookingId" value={booking.id} />
+            <label>Date<input name="date" type="date" required defaultValue={wall.date} /></label>
+            <label>Start<input name="start" type="time" required defaultValue={wall.time} /></label>
+            <label>End<input name="end" type="time" required defaultValue={endWall.time} /></label>
+            <div className="modalfoot wide2"><button className="secondary" type="submit">Copy booking</button></div>
+          </form>
+          <form action={repeatBooking} className="card form">
+            <h3 className="wide2">Repeat weekly</h3>
+            <p className="wide2">Adds the same shift for the next few weeks. Weeks already in the past are skipped.</p>
+            <input type="hidden" name="bookingId" value={booking.id} />
+            <label>Weeks<input name="weeks" type="number" min={1} max={12} required defaultValue={4} /></label>
+            <div className="modalfoot"><button className="secondary" type="submit">Repeat</button></div>
+          </form>
+        </>
+      )}
+      {canAssign && (
+        <form action={offerSelected} className="card">
+          <input type="hidden" name="bookingId" value={booking.id} />
+          <h3>Offer to several workers</h3>
+          <p>The first person to accept is booked. The other offers are withdrawn.</p>
+          {(candidates ?? []).filter((candidate: { eligibility_status: string }) => candidate.eligibility_status === "eligible").length === 0 && <p>No eligible workers to offer.</p>}
+          {(candidates ?? []).filter((candidate: { eligibility_status: string }) => candidate.eligibility_status === "eligible").map((candidate: { worker_id: number; display_name: string; distance_miles?: number | null }) => (
+            <label className="matchrow" key={candidate.worker_id}>
+              <input type="checkbox" name="workerId" value={candidate.worker_id} />
+              <div className="grow"><b>{candidate.display_name}</b><span>{candidate.distance_miles == null ? "Distance unknown" : `${Number(candidate.distance_miles).toFixed(1)} miles`}</span></div>
+            </label>
+          ))}
+          <div className="modalfoot"><button className="primary" type="submit">Offer selected</button></div>
+        </form>
+      )}
       {canAssign && (
         <form action={assignWorker} className="card">
           <input type="hidden" name="bookingId" value={booking.id} />
           <h3>Assign a worker</h3>
           <p>Right to work, in-date food hygiene and a covering availability window are required. An offer expires after four hours, then the next eligible person is offered the shift.</p>
           {(candidates ?? []).length === 0 && <p>No workers have been added yet.</p>}
-          {(candidates ?? []).map((candidate: { worker_id: number; display_name: string; eligibility_status: string; eligibility_reason: string }) => (
-            <label className="matchrow" key={candidate.worker_id}>
-              <input type="radio" name="workerId" value={candidate.worker_id} disabled={candidate.eligibility_status === "ineligible"} />
-              <div className="grow">
-                <b>{candidate.display_name}</b>
-                <span>{candidate.eligibility_reason}</span>
-              </div>
-              <span className={`pill ${candidate.eligibility_status === "eligible" ? "teal" : candidate.eligibility_status === "warning" ? "amber" : "red"}`}>{candidate.eligibility_status}</span>
-            </label>
-          ))}
+          {(candidates ?? []).map((candidate: { worker_id: number; display_name: string; eligibility_status: string; eligibility_reason: string; distance_miles?: number | null }) => {
+            const blocked = candidate.eligibility_status === "ineligible" || candidate.eligibility_status === "declined";
+            const pill = candidate.eligibility_status === "eligible" ? "teal" : candidate.eligibility_status === "declined" ? "amber" : "red";
+            return (
+              <label className="matchrow" key={candidate.worker_id}>
+                <input type="radio" name="workerId" value={candidate.worker_id} disabled={blocked} />
+                <div className="grow">
+                  <b>{candidate.display_name}</b>
+                  <span>{candidate.eligibility_reason}{candidate.distance_miles == null ? "" : ` · ${Number(candidate.distance_miles).toFixed(1)} miles`}</span>
+                </div>
+                <span className={`pill ${pill}`}>{candidate.eligibility_status === "declined" ? "Declined" : candidate.eligibility_status}</span>
+              </label>
+            );
+          })}
           <input type="hidden" name="hours" value="4" />
           <div className="modalfoot">
             <button className="secondary" formAction={offerWorker} type="submit">Send 4-hour offer</button>

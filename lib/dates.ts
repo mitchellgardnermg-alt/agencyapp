@@ -37,13 +37,42 @@ export function addDays(date: string, days: number): string {
   return next.toISOString().slice(0, 10);
 }
 
-export function londonToday(now = new Date()): string {
+export function zonedToday(timeZone = "Europe/London", now = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/London",
+    timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
   }).format(now);
+}
+
+export function londonToday(now = new Date()): string {
+  return zonedToday("Europe/London", now);
+}
+
+export function mondayOf(date: string): string {
+  const [year, month, day] = date.split("-").map(Number);
+  const utc = new Date(Date.UTC(year, month - 1, day));
+  const weekday = utc.getUTCDay();
+  const delta = weekday === 0 ? -6 : 1 - weekday;
+  utc.setUTCDate(utc.getUTCDate() + delta);
+  return utc.toISOString().slice(0, 10);
+}
+
+export function wallDateTime(value: string | Date, timeZone = "Europe/London"): { date: string; time: string } {
+  const instant = typeof value === "string" ? new Date(value) : value;
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).formatToParts(instant);
+  const read = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  const hour = read("hour") === "24" ? "00" : read("hour");
+  return { date: `${read("year")}-${read("month")}-${read("day")}`, time: `${hour}:${read("minute")}` };
 }
 
 function wallParts(instant: Date, timeZone: string) {

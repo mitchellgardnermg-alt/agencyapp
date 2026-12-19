@@ -20,11 +20,19 @@ export function formatDate(value: string | Date | null | undefined): string {
   }).format(date);
 }
 
-export function formatWhen(value: string | Date): string {
+export function formatWhen(value: string | Date, timeZone = "Europe/London"): string {
   return new Intl.DateTimeFormat("en-GB", {
     dateStyle: "medium",
     timeStyle: "short",
-    timeZone: "Europe/London",
+    timeZone,
+  }).format(typeof value === "string" ? new Date(value) : value);
+}
+
+export function formatTime(value: string | Date, timeZone = "Europe/London"): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone,
   }).format(typeof value === "string" ? new Date(value) : value);
 }
 
@@ -36,6 +44,11 @@ export function formatMinutes(minutes: number): string {
 
 export function labelStatus(status: string): string {
   return status.split("_").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+}
+
+export function invoiceStatusLabel(status: string): string {
+  if (status === "sent") return "Issued";
+  return labelStatus(status);
 }
 
 export function payForMinutes(minutes: number, hourlyPounds: number): string {

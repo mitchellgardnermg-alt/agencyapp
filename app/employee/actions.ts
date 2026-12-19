@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { shiftInterval } from "@/lib/dates";
 import { requireRole } from "@/lib/session";
+import { offerResultNotice } from "@/lib/domain/offers";
 import { friendlyError } from "@/lib/errors";
 
 function fail(message: string, path = "/employee/availability"): never {
@@ -57,8 +58,23 @@ export async function respondToOffer(formData: FormData) {
   if (error) fail(friendlyError(error), "/employee/offers");
   revalidatePath("/employee/offers");
   revalidatePath("/employee/schedule");
-  const notice = data === "expired" ? "That offer expired and has moved to the next eligible worker" : decision === "accept" ? "Shift accepted" : "Offer declined";
+  const notice = offerResultNotice(typeof data === "string" ? data : "", decision);
   redirect(`/employee/offers?notice=${encodeURIComponent(notice)}`);
+}
+
+export async function dropShift(formData: FormData) {
+  const session = await requireRole(["worker"]);
+  const positionId = Number(formData.get("positionId"));
+  const reason = String(formData.get("reason") ?? "").trim();
+  if (!positionId || reason.length < 2) fail("Give a reason for dropping the shift", "/employee/schedule");
+  const { data, error } = await session.supabase.rpc("worker_drop_shift", { p_position_id: positionId, p_reason: reason });
+  if (error) fail(friendlyError(error), "/employee/schedule");
+  revalidatePath("/employee/schedule");
+  revalidatePath("/employee/dashboard");
+  const notice = data === "flagged"
+    ? "Shift dropped. The agency has been told this was inside the cut-off."
+    : "Shift dropped. The agency has been told and the place is open again.";
+  redirect(`/employee/schedule?notice=${encodeURIComponent(notice)}`);
 }
 
 export async function requestErasure(formData: FormData) {

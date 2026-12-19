@@ -87,7 +87,7 @@ label.matchrow input { width: auto; height: auto; }
   .featuregrid, .pricing, .faq { scroll-margin-top: 140px; }
   .hero-market { padding-top: 28px; }
 }
-.form input, .form select, .form textarea { font-size: 16px; }
+.form input, .form select, .form textarea, input[type="file"] { font-size: 16px; }
 @media (max-width: 760px) {
   .with-tabbar .bottomnav { bottom: 0; height: auto; min-height: 68px; flex-wrap: wrap; justify-content: space-around; overflow: visible; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); }
   .bottomnav a { flex: 1 1 30%; min-width: 0; max-width: 34%; padding: 6px 2px; }
@@ -96,4 +96,28 @@ label.matchrow input { width: auto; height: auto; }
   .approve { flex-wrap: wrap; align-items: flex-start; }
   .approve .grow { flex: 1 1 100%; }
   .approve .approve-actions { width: 100%; }
+}
+.bell { display: inline-flex; align-items: center; justify-content: center; position: relative; text-decoration: none; color: inherit; flex: 0 0 auto; }
+.bell .count { position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; background: #c2410c; color: #fff; font-size: 11px; line-height: 16px; text-align: center; }
+.rota { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.rotaday { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.rotaday h3 { margin: 0 0 8px; font-size: 16px; }
+.rotashift { display: flex; flex-direction: column; gap: 4px; text-decoration: none; color: inherit; border-top: 1px solid var(--line); padding: 8px 0; }
+.rotashift b { font-size: 15px; }
+.rotashift span { color: var(--muted); font-size: 13px; }
+.clash { color: #b42318 !important; font-weight: 700; }
+@media (min-width: 900px) {
+  .rota { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .bell { display: inline-flex; }
+}
+.register-sheet table { width: 100%; border-collapse: collapse; }
+.register-sheet th, .register-sheet td { border-bottom: 1px solid var(--line); text-align: left; padding: 8px 6px; font-size: 14px; }
+.register-sheet td:nth-child(5), .register-sheet td:nth-child(6) { height: 36px; }
+@media print {
+  .shell>aside, header, .bottomnav, .bell, .print-hide, .creatorbanner { display: none !important; }
+  .shell>main { margin: 0 !important; width: 100% !important; }
+  .content { padding: 0 !important; }
+  .register-sheet { border: 0; }
 }

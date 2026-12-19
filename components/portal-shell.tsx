@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { Building2, CalendarClock, CalendarDays, CircleDollarSign, FileCheck2, Inbox, LayoutDashboard, Menu, ShieldCheck, UserRound, Users, WalletCards, X } from "lucide-react";
+import { Bell, Building2, CalendarClock, CalendarDays, CalendarRange, CircleDollarSign, FileCheck2, Inbox, LayoutDashboard, Menu, ScrollText, ShieldCheck, UserRound, Users, WalletCards, X } from "lucide-react";
 import { signOut } from "@/app/auth/login/actions";
 
 type Portal = "agency" | "employee" | "client";
@@ -12,11 +12,13 @@ const NAV: Record<Portal, { href: string; label: string; icon: typeof LayoutDash
   agency: [
     { href: "/agency/dashboard", label: "Dashboard", icon: LayoutDashboard },
     { href: "/agency/bookings", label: "Bookings", icon: CalendarDays },
+    { href: "/agency/rota", label: "Rota", icon: CalendarRange },
     { href: "/agency/people", label: "People", icon: Users },
     { href: "/agency/clients", label: "Clients", icon: Building2 },
     { href: "/agency/timesheets", label: "Timesheets", icon: FileCheck2 },
     { href: "/agency/compliance", label: "Compliance", icon: ShieldCheck },
     { href: "/agency/finance", label: "Finance", icon: WalletCards },
+    { href: "/agency/audit", label: "Audit", icon: ScrollText },
   ],
   employee: [
     { href: "/employee/dashboard", label: "Home", icon: LayoutDashboard },
@@ -50,7 +52,7 @@ function agencyLinks(role: string | undefined) {
   if (role === "finance") {
     return NAV.agency.filter((link) => ["/agency/dashboard", "/agency/timesheets", "/agency/finance"].includes(link.href));
   }
-  if (role === "scheduler") return NAV.agency.filter((link) => link.href !== "/agency/finance");
+  if (role === "scheduler") return NAV.agency.filter((link) => link.href !== "/agency/finance" && link.href !== "/agency/audit");
   return NAV.agency;
 }
 
@@ -67,6 +69,7 @@ export function PortalShell({
   linkRoot,
   creatorHref,
   viewBanner,
+  unreadCount = 0,
   children,
 }: {
   portal: Portal;
@@ -81,12 +84,14 @@ export function PortalShell({
   linkRoot?: string;
   creatorHref?: string;
   viewBanner?: { text: string; exitHref: string };
+  unreadCount?: number;
   children: React.ReactNode;
 }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   const links = (portal === "agency" ? agencyLinks(role) : NAV[portal]).map((link) => ({ ...link, ...scopedHref(link.href, linkRoot) }));
   const current = links.find((link) => isActive(path, link.href, link.exact));
+  const notesHref = portal === "employee" ? "/employee/notifications" : portal === "client" ? "/client/notifications" : "/agency/notifications";
 
   return (
     <div className={portal === "employee" ? "shell with-tabbar" : "shell"} style={{ "--blue": brandColor || "#2865e8" } as React.CSSProperties}>
@@ -131,6 +136,12 @@ export function PortalShell({
             <div className="crumb"><span>{agencyName}</span><b>/</b><span>{current?.label ?? "Workspace"}</span></div>
             <h1>{current?.label ?? "Workspace"}</h1>
           </div>
+          {!linkRoot && (
+            <Link className="bell" href={notesHref} aria-label={unreadCount ? `${unreadCount} unread notifications` : "Notifications"}>
+              <Bell />
+              {unreadCount > 0 && <span className="count">{unreadCount > 9 ? "9+" : unreadCount}</span>}
+            </Link>
+          )}
         </header>
         <section className="content">
           {viewBanner && (

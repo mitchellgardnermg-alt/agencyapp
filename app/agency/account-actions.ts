@@ -172,6 +172,26 @@ export async function openBillingPortal() {
   redirect(portal.url);
 }
 
+export async function setClockPhoto(formData: FormData) {
+  const session = await requireRole(ADMIN_ROLES);
+  const enabled = formData.get("required") === "yes";
+  const { error } = await session.supabase.rpc("set_clock_photo_required", { p_enabled: enabled });
+  if (error) fail(friendlyError(error));
+  revalidatePath("/agency/settings");
+  revalidatePath("/employee/dashboard");
+  redirect("/agency/settings?notice=Clock-in photo setting saved");
+}
+
+export async function setDropoutCutoff(formData: FormData) {
+  const session = await requireRole(ADMIN_ROLES);
+  const hours = Number(formData.get("hours"));
+  if (!Number.isInteger(hours) || hours < 0 || hours > 72) fail("The cut-off must be between 0 and 72 hours");
+  const { error } = await session.supabase.rpc("set_dropout_cutoff", { p_hours: hours });
+  if (error) fail(friendlyError(error));
+  revalidatePath("/agency/settings");
+  redirect("/agency/settings?notice=Drop-out cut-off saved");
+}
+
 export async function anonymiseWorker(formData: FormData) {
   const session = await requireRole(ADMIN_ROLES);
   const workerId = Number(formData.get("workerId"));
