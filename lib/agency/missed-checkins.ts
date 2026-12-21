@@ -11,13 +11,14 @@ export type MissedCheckIn = {
   clientName: string;
   venueName: string;
   startsAt: string;
+  endsAt: string;
 };
 
 export async function loadMissedCheckIns(supabase: Supabase, agencyId: number, now = new Date()): Promise<MissedCheckIn[]> {
   await supabase.rpc("sync_missed_checkin_alerts");
   const { data } = await supabase
     .from("shift_positions")
-    .select("id, booking_id, status, assigned_worker_id, workers!shift_positions_assigned_worker_id_fkey(display_name), bookings(starts_at, status, clients(company_name), venues(name)), attendance_records(clocked_in_at)")
+    .select("id, booking_id, status, assigned_worker_id, workers!shift_positions_assigned_worker_id_fkey(display_name), bookings(starts_at, ends_at, status, clients(company_name), venues(name)), attendance_records(clocked_in_at)")
     .eq("agency_id", agencyId)
     .eq("status", "assigned");
 
@@ -26,6 +27,7 @@ export async function loadMissedCheckIns(supabase: Supabase, agencyId: number, n
     const attendance = one(row.attendance_records);
     if (!booking || !isMissedCheckIn({
       startsAt: booking.starts_at,
+      endsAt: booking.ends_at,
       positionStatus: row.status,
       clockedInAt: attendance?.clocked_in_at ?? null,
       bookingStatus: booking.status,
@@ -37,6 +39,7 @@ export async function loadMissedCheckIns(supabase: Supabase, agencyId: number, n
       clientName: one(booking.clients)?.company_name ?? "Client",
       venueName: one(booking.venues)?.name ?? "Venue",
       startsAt: booking.starts_at,
+      endsAt: booking.ends_at,
     }];
   });
 }

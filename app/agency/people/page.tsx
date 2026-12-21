@@ -16,7 +16,8 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
     must(session.supabase.from("job_roles").select("id, name").eq("agency_id", agencyId).eq("active", true).order("name")),
   ]);
   const canAdd = (SCHEDULER_ROLES as readonly string[]).includes(session.membership.role);
-  const photos = await signedAvatarMap(session.supabase, (workers.data ?? []).map((worker) => one(worker.profiles)?.avatar_path));
+  const rows = workers.data ?? [];
+  const photos = await signedAvatarMap(session.supabase, rows.map((worker) => one(worker.profiles)?.avatar_path));
 
   return (
     <>
@@ -37,12 +38,12 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
           <div className="modalfoot"><button className="primary" type="submit">Add worker and email sign-in link</button></div>
         </form>
       )}
-      <div className="card table">
+      <div className="card table desktop-records">
         <table>
           <thead><tr><th>Worker</th><th>Role</th><th>Pay</th><th>Right to work</th><th>Status</th></tr></thead>
           <tbody>
-            {(workers.data ?? []).length === 0 && <tr><td colSpan={5}><b>No workers yet</b><span>Add the first person above.</span></td></tr>}
-            {(workers.data ?? []).map((worker) => {
+            {rows.length === 0 && <tr><td colSpan={5}><b>No workers yet</b><span>Add the first person above.</span></td></tr>}
+            {rows.map((worker) => {
               const role = worker.worker_roles?.[0];
               const photo = photos.get(one(worker.profiles)?.avatar_path ?? "");
               return (
@@ -65,6 +66,27 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
             })}
           </tbody>
         </table>
+      </div>
+      <div className="recordcards">
+        {rows.length === 0 && <div className="card"><p>No workers yet. Add the first person above.</p></div>}
+        {rows.map((worker) => {
+          const role = worker.worker_roles?.[0];
+          const photo = photos.get(one(worker.profiles)?.avatar_path ?? "");
+          return (
+            <Link className="card bookingcard" href={`/agency/people/${worker.id}`} key={worker.id}>
+              <div className="nameline">
+                {photo ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={photo} alt="" />
+                ) : null}
+                <span><b>{worker.display_name}</b></span>
+              </div>
+              <span>{worker.email || "No email"} · {one(role?.job_roles)?.name ?? "No role"}</span>
+              <span>{role ? `${formatPounds(Number(role.pay_rate))}/hr` : "No pay rate"} · {labelStatus(worker.status)}</span>
+              <span className="pill">{labelStatus(worker.right_to_work_status)}</span>
+            </Link>
+          );
+        })}
       </div>
     </>
   );

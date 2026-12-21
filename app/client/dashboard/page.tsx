@@ -11,7 +11,8 @@ export default async function ClientHome() {
   const session = await requireRole(["client"]);
   const { data, error } = await session.supabase.rpc("get_client_bookings");
   const bookings = z.array(clientBookingSchema).safeParse(data ?? []);
-  const upcoming = (bookings.success ? bookings.data : []).filter((booking) => new Date(booking.startsAt) >= new Date()).slice(0, 5);
+  const now = new Date();
+  const upcoming = (bookings.success ? bookings.data : []).filter((booking) => new Date(booking.endsAt) >= now).slice(0, 5);
   const rows = await Promise.all(upcoming.map(async (booking) => ({
     ...booking,
     workers: await withWorkerPhotos(session.supabase, booking.workers),
@@ -19,9 +20,9 @@ export default async function ClientHome() {
   return (
     <>
       {error && <p className="form-error">{friendlyError(error)}</p>}
-      <div className="intro"><div><h2>Your cover</h2><p>Bookings placed by the agency, and the people assigned to them.</p></div><Link className="secondary" href="/client/timesheets">Approve hours</Link></div>
+      <div className="intro"><div><h2>Your cover</h2><p>Bookings placed by the agency, including shifts that are underway, and the people assigned to them.</p></div><Link className="secondary" href="/client/timesheets">Approve hours</Link></div>
       <div className="card">
-        {rows.length === 0 && <p>No upcoming bookings.</p>}
+        {rows.length === 0 && <p>No upcoming bookings. Request staff from the Bookings page when a venue needs cover.</p>}
         {rows.map((booking) => (
           <div className="clientrow" key={booking.id}>
             <div className="grow">

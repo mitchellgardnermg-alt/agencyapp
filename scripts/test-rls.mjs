@@ -894,6 +894,41 @@ async function main() {
   const missedNotes = await client.query(`select id from public.notifications where type = 'missed_checkin'`);
   if (missedNotes.rowCount < 1) throw new Error("Missed check-in did not create an in-app notification");
 
+  await client.query(
+    `update public.bookings set starts_at = now() - interval '6 hours', ends_at = now() - interval '1 hour' where id = $1`,
+    [openBookingId],
+  );
+  await become(ownerId);
+  await client.query(`select public.sync_missed_checkin_alerts()`);
+  await client.query("reset role");
+  const endedNotes = await client.query(`select id from public.notifications where type = 'missed_checkin'`);
+  if (endedNotes.rowCount !== 0) throw new Error("Missed check-in kept alerting after the shift ended");
+
+  await client.query(
+    `insert into public.notifications (agency_id, user_id, type, title, body)
+     values ($1, $2, 'offer', 'Owner unread', 'hello'), ($1, $3, 'offer', 'Worker unread', 'hello')`,
+    [agencyId, ownerId, workerUserId],
+  );
+  await asUser(ownerId, async () => {
+    const stolen = await client.query(
+      `update public.notifications set read_at = now() where user_id = $1 and title = 'Worker unread' returning id`,
+      [workerUserId],
+    );
+    if (stolen.rowCount !== 0) throw new Error("Agency staff marked another person's notification read");
+  });
+  await become(workerUserId);
+  const marked = await client.query(
+    `update public.notifications set read_at = now() where user_id = $1 and read_at is null returning id`,
+    [workerUserId],
+  );
+  await client.query("reset role");
+  if (marked.rowCount < 1) throw new Error("Worker could not mark their own notifications read");
+  const workerUnread = (await client.query(
+    `select count(*)::int as n from public.notifications where user_id = $1 and read_at is null`,
+    [workerUserId],
+  )).rows[0].n;
+  if (workerUnread !== 0) throw new Error("Worker still had unread notifications after marking them read");
+
   await become(clientUserId);
   const clientBookings = (await client.query(`select public.get_client_bookings() as bookings`)).rows[0].bookings;
   await client.query("reset role");
