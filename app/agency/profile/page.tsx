@@ -4,23 +4,28 @@ import { FieldError, ProfileForm, SaveButton } from "@/components/profile-form";
 import { Flash } from "@/components/flash";
 import { agencyCompleteness } from "@/lib/domain/profile";
 import { ADMIN_ROLES, requireRole, STAFF_ROLES } from "@/lib/session";
-import { must } from "@/lib/errors";
+import { missingDatabaseChange, must } from "@/lib/errors";
 
 export default async function AgencyProfilePage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
   const params = await searchParams;
   const session = await requireRole(STAFF_ROLES);
-  const { data: agency } = await must(session.supabase.from("agencies").select("name, display_name, phone, contact_email, address, vat_number, logo_path, email_from_name").eq("id", session.membership.agency_id).single());
+  const fullAgency = await session.supabase.from("agencies").select("name, display_name, phone, contact_email, address, vat_number, logo_path, email_from_name").eq("id", session.membership.agency_id).single();
+  const { data: agency } = fullAgency.error && missingDatabaseChange(fullAgency.error)
+    ? await must(session.supabase.from("agencies").select("name, display_name, address, vat_number, logo_path, email_from_name").eq("id", session.membership.agency_id).single())
+    : await must(Promise.resolve(fullAgency));
   let logoUrl: string | null = null;
   if (agency?.logo_path) {
     const signed = await session.supabase.storage.from("agency-logos").createSignedUrl(agency.logo_path, 60 * 60);
     logoUrl = signed.data?.signedUrl ?? null;
   }
   const canEdit = (ADMIN_ROLES as readonly string[]).includes(session.membership.role);
+  const agencyPhone = agency && "phone" in agency && typeof agency.phone === "string" ? agency.phone : "";
+  const agencyEmail = agency && "contact_email" in agency && typeof agency.contact_email === "string" ? agency.contact_email : "";
   const score = agencyCompleteness({
     legalName: agency?.name ?? "",
     displayName: agency?.display_name ?? "",
-    phone: agency?.phone ?? "",
-    email: agency?.contact_email ?? "",
+    phone: agencyPhone,
+    email: agencyEmail,
     address: agency?.address ?? "",
     hasLogo: Boolean(agency?.logo_path),
   });
@@ -44,7 +49,7 @@ export default async function AgencyProfilePage({ searchParams }: { searchParams
         )}
         <div>
           <b>{agency?.display_name || agency?.name}</b>
-          <p>{agency?.contact_email || "No contact email yet"}{agency?.phone ? ` · ${agency.phone}` : ""}</p>
+          <p>{agencyEmail || "No contact email yet"}{agencyPhone ? ` · ${agencyPhone}` : ""}</p>
         </div>
       </div>
       {canEdit ? (
@@ -58,11 +63,11 @@ export default async function AgencyProfilePage({ searchParams }: { searchParams
             <FieldError name="displayName" />
           </label>
           <label>Phone
-            <input name="phone" maxLength={30} defaultValue={agency?.phone ?? ""} autoComplete="tel" inputMode="tel" />
+            <input name="phone" maxLength={30} defaultValue={agencyPhone} autoComplete="tel" inputMode="tel" />
             <FieldError name="phone" />
           </label>
           <label>Contact email
-            <input name="email" type="email" maxLength={160} defaultValue={agency?.contact_email ?? ""} autoComplete="email" />
+            <input name="email" type="email" maxLength={160} defaultValue={agencyEmail} autoComplete="email" />
             <FieldError name="email" />
           </label>
           <label className="wide2">Address

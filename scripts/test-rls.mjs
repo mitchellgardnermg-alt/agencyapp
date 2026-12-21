@@ -732,6 +732,22 @@ async function main() {
     [String(workerId)],
   );
   if (profileAudit.rowCount !== 1) throw new Error("Worker profile edit was not audited");
+  await become(workerUserId);
+  await client.query(
+    `select public.update_own_worker_profile('Sam Worker', '07111111111', '1 High Street', 'London', 'SW1A 1AA', 'Alex Worker', '07222222222')`,
+  );
+  await client.query("reset role");
+  const keptWorker = (await client.query(
+    `select phone, emergency_contact, preferred_locations, max_travel_miles, (date_of_birth = '1990-05-01') as dob_ok
+     from public.workers where id = $1`,
+    [workerId],
+  )).rows[0];
+  if (keptWorker.phone !== "07111111111" || keptWorker.emergency_contact.relationship !== "Partner") {
+    throw new Error("An older worker profile save cleared the emergency relationship");
+  }
+  if (keptWorker.preferred_locations.length !== 2 || Number(keptWorker.max_travel_miles) !== 25 || keptWorker.dob_ok !== true) {
+    throw new Error("An older worker profile save cleared areas, travel or date of birth");
+  }
 
   const avatarPath = `${agencyId}/${workerUserId}/avatar.png`;
   await client.query(`insert into storage.objects (bucket_id, name) values ('avatars', $1)`, [avatarPath]);
@@ -777,7 +793,7 @@ async function main() {
 
   await expectRaise(
     () => asUser(workerUserId, () => client.query(
-      `select public.update_own_client_profile('River Kitchen', 'Nope', null, 'nope@example.com', null, null, null, null, null, null)`,
+      `select public.update_own_client_profile(p_contact => 'Nope', p_phone => null, p_email => 'nope@example.com', p_company => 'River Kitchen')`,
     )),
     "Client account required",
   );
@@ -807,7 +823,7 @@ async function main() {
 
   await become(clientUserId);
   await client.query(
-    `select public.update_own_client_profile('River Kitchen', 'River Desk', '02079460000', 'desk@river.example', '10 River Street', 'London', 'e1 1aa', 'Accounts', 'London', 'EC2A 1BB')`,
+    `select public.update_own_client_profile(p_contact => 'River Desk', p_phone => '02079460000', p_email => 'desk@river.example', p_company => 'River Kitchen', p_line1 => '10 River Street', p_city => 'London', p_postcode => 'e1 1aa', p_billing_line1 => 'Accounts', p_billing_city => 'London', p_billing_postcode => 'EC2A 1BB')`,
   );
   const leakedApplications = await client.query(`select id from public.shift_applications`);
   await client.query("reset role");
@@ -824,6 +840,15 @@ async function main() {
     [String(clientId)],
   );
   if (clientAudit.rowCount !== 1) throw new Error("Client profile edit was not audited");
+  await become(clientUserId);
+  await client.query(
+    `select public.update_own_client_profile(p_contact => 'River Desk', p_phone => '02079460000', p_email => 'desk@river.example')`,
+  );
+  await client.query("reset role");
+  const keptClient = (await client.query(`select company_name, address, billing_address from public.clients where id = $1`, [clientId])).rows[0];
+  if (keptClient.company_name !== "River Kitchen" || keptClient.address.postcode !== "E1 1AA" || keptClient.billing_address.postcode !== "EC2A 1BB") {
+    throw new Error("An older client profile save cleared the company name or addresses");
+  }
 
   const openStarts = new Date(Date.now() + 6 * 86400000).toISOString();
   const openEnds = new Date(Date.now() + 6 * 86400000 + 6 * 3600000).toISOString();

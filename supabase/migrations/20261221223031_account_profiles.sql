@@ -1,7 +1,14 @@
 -- Account profiles.
--- Apply this migration before deploying the app that calls the new profile
--- function signatures. The previous 7-argument worker function and 3-argument
--- client function are replaced here.
+-- Recommended order: apply this migration, then deploy the app.
+-- Either order is safe for the profile saves that are already live. The new
+-- worker and client functions keep the old parameter names, and the added
+-- parameters default to '__keep__'. A call that omits them leaves the new
+-- fields unchanged, so the currently deployed app can still save a profile
+-- after this migration. The app in this change falls back to the previous
+-- signatures if it is deployed before the migration.
+-- get_client_bookings only adds a qualifications field. The live client view
+-- ignores fields it does not read. Notice and maintenance functions keep the
+-- same return shape.
 -- Right-to-work retention is unchanged: private.keep_right_to_work still blocks
 -- deletion of right-to-work evidence for employment plus two years.
 
@@ -91,10 +98,10 @@ create function public.update_own_worker_profile(
   p_postcode text,
   p_emergency_name text,
   p_emergency_phone text,
-  p_emergency_relationship text,
-  p_areas text,
-  p_max_travel text,
-  p_date_of_birth text
+  p_emergency_relationship text default '__keep__',
+  p_areas text default '__keep__',
+  p_max_travel text default '__keep__',
+  p_date_of_birth text default '__keep__'
 )
 returns void
 language plpgsql
@@ -129,23 +136,25 @@ begin
   end if;
   if length(coalesce(p_emergency_name, '')) > 120
      or length(coalesce(p_emergency_phone, '')) > 30
-     or length(coalesce(p_emergency_relationship, '')) > 80 then
+     or (p_emergency_relationship is distinct from '__keep__' and length(coalesce(p_emergency_relationship, '')) > 80) then
     raise exception 'Check the emergency contact';
   end if;
-  if exists (
+  if p_areas is distinct from '__keep__' and exists (
     select 1 from regexp_split_to_table(coalesce(p_areas, ''), ',') as part
     where length(btrim(part)) > 40
   ) then
     raise exception 'An area name is too long';
   end if;
-  if nullif(btrim(coalesce(p_max_travel, '')), '') is null then
+  if p_max_travel is not distinct from '__keep__' then
+    next_miles := null;
+  elsif nullif(btrim(coalesce(p_max_travel, '')), '') is null then
     next_miles := null;
   elsif btrim(p_max_travel) !~ '^[0-9]{1,3}(\.[0-9]{1,2})?$' or btrim(p_max_travel)::numeric > 200 then
     raise exception 'Enter travel distance in miles';
   else
     next_miles := btrim(p_max_travel)::numeric;
   end if;
-  if nullif(btrim(coalesce(p_date_of_birth, '')), '') is null then
+  if p_date_of_birth is not distinct from '__keep__' or nullif(btrim(coalesce(p_date_of_birth, '')), '') is null then
     next_dob := null;
   elsif btrim(p_date_of_birth) !~ '^\d{4}-\d{2}-\d{2}$' then
     raise exception 'Enter a date of birth';
@@ -159,6 +168,8 @@ begin
 
   select * into worker from public.workers w where w.id = member.worker_id and w.agency_id = member.agency_id for update;
   if worker.id is null then raise exception 'Worker record not found'; end if;
+  if p_max_travel is not distinct from '__keep__' then next_miles := worker.max_travel_miles; end if;
+  if p_date_of_birth is not distinct from '__keep__' then next_dob := worker.date_of_birth; end if;
 
   next_address := jsonb_build_object(
     'line1', nullif(btrim(coalesce(p_line1, '')), ''),
@@ -168,8 +179,14 @@ begin
   next_emergency := jsonb_build_object(
     'name', nullif(btrim(coalesce(p_emergency_name, '')), ''),
     'phone', nullif(btrim(coalesce(p_emergency_phone, '')), ''),
-    'relationship', nullif(btrim(coalesce(p_emergency_relationship, '')), '')
+    'relationship', case
+      when p_emergency_relationship is not distinct from '__keep__' then worker.emergency_contact->>'relationship'
+      else nullif(btrim(coalesce(p_emergency_relationship, '')), '')
+    end
   );
+  if p_areas is not distinct from '__keep__' then
+    next_areas := worker.preferred_locations;
+  else
   next_areas := coalesce((
     select array_agg(item order by ord)
     from (
@@ -185,6 +202,7 @@ begin
       limit 8
     ) picked
   ), '{}'::text[]);
+  end if;
 
   update public.workers
   set display_name = next_name,
@@ -223,16 +241,16 @@ $$;
 drop function if exists public.update_own_client_profile(text, text, text);
 
 create function public.update_own_client_profile(
-  p_company text,
   p_contact text,
   p_phone text,
   p_email text,
-  p_line1 text,
-  p_city text,
-  p_postcode text,
-  p_billing_line1 text,
-  p_billing_city text,
-  p_billing_postcode text
+  p_company text default '__keep__',
+  p_line1 text default '__keep__',
+  p_city text default '__keep__',
+  p_postcode text default '__keep__',
+  p_billing_line1 text default '__keep__',
+  p_billing_city text default '__keep__',
+  p_billing_postcode text default '__keep__'
 )
 returns void
 language plpgsql
@@ -255,11 +273,11 @@ begin
   if member.client_id is null then raise exception 'Client account required'; end if;
   perform private.assert_agency_writable(member.agency_id);
 
-  next_company := nullif(btrim(p_company), '');
+  next_company := nullif(btrim(coalesce(p_company, '')), '');
   next_contact := nullif(btrim(p_contact), '');
   next_email := nullif(lower(btrim(coalesce(p_email, ''))), '');
   next_phone := nullif(btrim(coalesce(p_phone, '')), '');
-  if next_company is null or length(next_company) < 2 or length(next_company) > 160 then
+  if p_company is distinct from '__keep__' and (next_company is null or length(next_company) < 2 or length(next_company) > 160) then
     raise exception 'Enter the company name';
   end if;
   if next_contact is null or length(next_contact) < 2 or length(next_contact) > 120 then
@@ -269,24 +287,28 @@ begin
     raise exception 'Enter a valid email address';
   end if;
   if next_phone is not null and length(next_phone) > 30 then raise exception 'Phone number is too long'; end if;
-  if length(coalesce(p_line1, '')) > 160 or length(coalesce(p_city, '')) > 80 or length(coalesce(p_postcode, '')) > 12
-     or length(coalesce(p_billing_line1, '')) > 160 or length(coalesce(p_billing_city, '')) > 80
-     or length(coalesce(p_billing_postcode, '')) > 12 then
+  if (p_line1 is distinct from '__keep__' and length(coalesce(p_line1, '')) > 160)
+     or (p_city is distinct from '__keep__' and length(coalesce(p_city, '')) > 80)
+     or (p_postcode is distinct from '__keep__' and length(coalesce(p_postcode, '')) > 12)
+     or (p_billing_line1 is distinct from '__keep__' and length(coalesce(p_billing_line1, '')) > 160)
+     or (p_billing_city is distinct from '__keep__' and length(coalesce(p_billing_city, '')) > 80)
+     or (p_billing_postcode is distinct from '__keep__' and length(coalesce(p_billing_postcode, '')) > 12) then
     raise exception 'Check the address';
   end if;
 
   select * into client from public.clients c where c.id = member.client_id and c.agency_id = member.agency_id for update;
   if client.id is null then raise exception 'Client record not found'; end if;
+  if p_company is not distinct from '__keep__' then next_company := client.company_name; end if;
 
   next_address := jsonb_build_object(
-    'line1', nullif(btrim(coalesce(p_line1, '')), ''),
-    'city', nullif(btrim(coalesce(p_city, '')), ''),
-    'postcode', nullif(upper(btrim(coalesce(p_postcode, ''))), '')
+    'line1', case when p_line1 is not distinct from '__keep__' then client.address->>'line1' else nullif(btrim(coalesce(p_line1, '')), '') end,
+    'city', case when p_city is not distinct from '__keep__' then client.address->>'city' else nullif(btrim(coalesce(p_city, '')), '') end,
+    'postcode', case when p_postcode is not distinct from '__keep__' then client.address->>'postcode' else nullif(upper(btrim(coalesce(p_postcode, ''))), '') end
   );
   next_billing := jsonb_build_object(
-    'line1', nullif(btrim(coalesce(p_billing_line1, '')), ''),
-    'city', nullif(btrim(coalesce(p_billing_city, '')), ''),
-    'postcode', nullif(upper(btrim(coalesce(p_billing_postcode, ''))), '')
+    'line1', case when p_billing_line1 is not distinct from '__keep__' then client.billing_address->>'line1' else nullif(btrim(coalesce(p_billing_line1, '')), '') end,
+    'city', case when p_billing_city is not distinct from '__keep__' then client.billing_address->>'city' else nullif(btrim(coalesce(p_billing_city, '')), '') end,
+    'postcode', case when p_billing_postcode is not distinct from '__keep__' then client.billing_address->>'postcode' else nullif(upper(btrim(coalesce(p_billing_postcode, ''))), '') end
   );
 
   update public.clients

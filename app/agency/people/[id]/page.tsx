@@ -12,14 +12,17 @@ import { londonToday } from "@/lib/dates";
 import { formatDate, labelStatus } from "@/lib/format";
 import { one } from "@/lib/rows";
 import { requireRole, SCHEDULER_ROLES, STAFF_ROLES } from "@/lib/session";
-import { must } from "@/lib/errors";
+import { missingDatabaseChange, must } from "@/lib/errors";
 
 export default async function WorkerPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; notice?: string }> }) {
   const { id } = await params;
   const query = await searchParams;
   const session = await requireRole(STAFF_ROLES);
   const workerId = Number(id);
-  const { data: worker } = await must(session.supabase.from("workers").select("id, display_name, email, phone, status, right_to_work_status, employee_number, preferred_locations, max_travel_miles, date_of_birth, postcode, latitude, longitude, address, emergency_contact, profiles(avatar_path), worker_roles(pay_rate, job_roles(name))").eq("id", workerId).eq("agency_id", session.membership.agency_id).maybeSingle());
+  const fullWorker = await session.supabase.from("workers").select("id, display_name, email, phone, status, right_to_work_status, employee_number, preferred_locations, max_travel_miles, date_of_birth, postcode, latitude, longitude, address, emergency_contact, profiles(avatar_path), worker_roles(pay_rate, job_roles(name))").eq("id", workerId).eq("agency_id", session.membership.agency_id).maybeSingle();
+  const { data: worker } = fullWorker.error && missingDatabaseChange(fullWorker.error)
+    ? await must(session.supabase.from("workers").select("id, display_name, email, phone, status, right_to_work_status, employee_number, preferred_locations, max_travel_miles, postcode, latitude, longitude, address, emergency_contact, profiles(avatar_path), worker_roles(pay_rate, job_roles(name))").eq("id", workerId).eq("agency_id", session.membership.agency_id).maybeSingle())
+    : await must(Promise.resolve(fullWorker));
   if (!worker) notFound();
   const { data: documents } = await must(session.supabase.from("worker_documents").select("id, document_type, status, share_code, checked_on, expires_on, storage_path, created_at").eq("worker_id", worker.id).order("created_at", { ascending: false }));
   const today = londonToday();
@@ -48,7 +51,7 @@ export default async function WorkerPage({ params, searchParams }: { params: Pro
       <div className="card">
         <h3>Contact</h3>
         <p>{addressLine(worker.address) || "No address on file."}</p>
-        <p>{worker.date_of_birth ? `Date of birth ${formatDate(worker.date_of_birth)}` : "No date of birth on file."}</p>
+        <p>{"date_of_birth" in worker && typeof worker.date_of_birth === "string" ? `Date of birth ${formatDate(worker.date_of_birth)}` : "No date of birth on file."}</p>
         <p>{(worker.preferred_locations ?? []).length > 0 ? `Works in ${(worker.preferred_locations ?? []).join(", ")}` : "No preferred areas on file."}{worker.max_travel_miles != null ? ` · up to ${worker.max_travel_miles} miles` : ""}</p>
         <p>{emergencyLine(worker.emergency_contact) || "No emergency contact on file."}</p>
         <h3>Roles and pay</h3>

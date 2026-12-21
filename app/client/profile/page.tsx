@@ -4,22 +4,26 @@ import { FieldError, ProfileForm, SaveButton } from "@/components/profile-form";
 import { Flash } from "@/components/flash";
 import { addressComplete, clientCompleteness, textField } from "@/lib/domain/profile";
 import { requireRole } from "@/lib/session";
-import { must } from "@/lib/errors";
+import { missingDatabaseChange, must } from "@/lib/errors";
 
 export default async function ClientProfilePage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
   const params = await searchParams;
   const session = await requireRole(["client"]);
   const clientId = session.membership.client_id;
   if (!clientId) return <p className="form-error">This sign-in is not linked to a client record yet.</p>;
-  const { data: client } = await must(session.supabase.from("clients").select("company_name, main_contact_name, email, phone, address, billing_address, payment_terms_days").eq("id", clientId).maybeSingle());
-  const billingSame = addressComplete(client?.address) && addressComplete(client?.billing_address)
-    && textField(client?.address, "line1") === textField(client?.billing_address, "line1")
-    && textField(client?.address, "postcode") === textField(client?.billing_address, "postcode");
+  const fullClient = await session.supabase.from("clients").select("company_name, main_contact_name, email, phone, address, billing_address, payment_terms_days").eq("id", clientId).maybeSingle();
+  const { data: client } = fullClient.error && missingDatabaseChange(fullClient.error)
+    ? await must(session.supabase.from("clients").select("company_name, main_contact_name, email, phone, billing_address, payment_terms_days").eq("id", clientId).maybeSingle())
+    : await must(Promise.resolve(fullClient));
+  const companyAddress = client && "address" in client ? client.address : null;
+  const billingSame = addressComplete(companyAddress) && addressComplete(client?.billing_address)
+    && textField(companyAddress, "line1") === textField(client?.billing_address, "line1")
+    && textField(companyAddress, "postcode") === textField(client?.billing_address, "postcode");
   const score = clientCompleteness({
     company: client?.company_name ?? "",
-    line1: textField(client?.address, "line1"),
-    city: textField(client?.address, "city"),
-    postcode: textField(client?.address, "postcode"),
+    line1: textField(companyAddress, "line1"),
+    city: textField(companyAddress, "city"),
+    postcode: textField(companyAddress, "postcode"),
     contact: client?.main_contact_name ?? "",
     phone: client?.phone ?? "",
     email: client?.email ?? "",
@@ -38,15 +42,15 @@ export default async function ClientProfilePage({ searchParams }: { searchParams
           <FieldError name="company" />
         </label>
         <label className="wide2">Company address
-          <input name="line1" maxLength={160} defaultValue={textField(client?.address, "line1")} autoComplete="address-line1" />
+          <input name="line1" maxLength={160} defaultValue={textField(companyAddress, "line1")} autoComplete="address-line1" />
           <FieldError name="line1" />
         </label>
         <label>City
-          <input name="city" maxLength={80} defaultValue={textField(client?.address, "city")} autoComplete="address-level2" />
+          <input name="city" maxLength={80} defaultValue={textField(companyAddress, "city")} autoComplete="address-level2" />
           <FieldError name="city" />
         </label>
         <label>Postcode
-          <input name="postcode" maxLength={12} defaultValue={textField(client?.address, "postcode")} autoComplete="postal-code" />
+          <input name="postcode" maxLength={12} defaultValue={textField(companyAddress, "postcode")} autoComplete="postal-code" />
           <FieldError name="postcode" />
         </label>
         <h3 className="wide2">Main contact</h3>

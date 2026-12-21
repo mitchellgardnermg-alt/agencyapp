@@ -10,7 +10,7 @@ import { requireSeatCapacity } from "@/lib/billing/guard";
 import { ADMIN_ROLES, requireRole } from "@/lib/session";
 import { sendMagicLink, siteUrl } from "@/lib/site";
 import { createServiceClient } from "@/lib/supabase/service";
-import { friendlyError } from "@/lib/errors";
+import { friendlyError, missingDatabaseChange } from "@/lib/errors";
 
 function fail(message: string, path = "/agency/settings"): never {
   redirect(`${path}?error=${encodeURIComponent(message)}`);
@@ -83,6 +83,7 @@ export async function updateAgencyProfile(_state: ProfileActionState, formData: 
     p_logo_path: logoPath,
     p_clear_logo: clearLogo && !logoPath,
   });
+  if (error && missingDatabaseChange(error)) return { formError: "Apply the profile database update before saving the agency profile" };
   if (error) return { formError: friendlyError(error) };
   revalidatePath("/agency", "layout");
   revalidatePath("/agency/profile");

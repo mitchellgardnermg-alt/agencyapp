@@ -14,6 +14,12 @@ describe("account profile migration", () => {
     expect(sql).toContain("(storage.foldername(name))[2] = (select auth.uid())::text");
     expect(sql).toContain("drop function if exists public.update_own_worker_profile(text, text, text, text, text, text, text)");
     expect(sql).toContain("drop function if exists public.update_own_client_profile(text, text, text)");
+    expect(sql).toContain("p_emergency_relationship text default '__keep__'");
+    expect(sql).toContain("p_date_of_birth text default '__keep__'");
+    expect(sql).toContain("p_company text default '__keep__'");
+    expect(sql).toContain("p_billing_postcode text default '__keep__'");
+    expect(sql).toContain("next_dob := worker.date_of_birth");
+    expect(sql).toContain("next_company := client.company_name");
   });
 
   it("adds qualification documents without exposing private worker fields to clients", () => {

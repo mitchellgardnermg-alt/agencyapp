@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { friendlyError, must } from "./errors";
+import { friendlyError, missingDatabaseChange, must } from "./errors";
 
 describe("friendlyError", () => {
   it("maps unique, foreign-key and check failures", () => {
@@ -21,6 +21,14 @@ describe("friendlyError", () => {
   it("recognises the same failures when only the message is present", () => {
     expect(friendlyError({ message: 'duplicate key value violates unique constraint "shift_offers_shift_position_id_worker_id_key"' })).toBe("That already exists");
     expect(friendlyError({ message: "Invalid login credentials" })).toBe("Invalid login credentials");
+  });
+});
+
+describe("missingDatabaseChange", () => {
+  it("recognises a function or column the database does not have yet", () => {
+    expect(missingDatabaseChange({ code: "PGRST202", message: "Could not find the function public.update_own_worker_profile" })).toBe(true);
+    expect(missingDatabaseChange({ code: "42703", message: "column workers.date_of_birth does not exist" })).toBe(true);
+    expect(missingDatabaseChange({ code: "P0001", message: "Enter your full name" })).toBe(false);
   });
 });
 
