@@ -33,6 +33,7 @@ const NAV: Record<Portal, { href: string; label: string; icon: typeof LayoutDash
     { href: "/client/bookings", label: "Bookings", icon: CalendarDays },
     { href: "/client/timesheets", label: "Approve hours", icon: FileCheck2 },
     { href: "/client/invoices", label: "Invoices", icon: WalletCards },
+    { href: "/client/profile", label: "Profile", icon: UserRound },
   ],
 };
 

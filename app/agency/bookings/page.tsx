@@ -49,8 +49,9 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
           ))}
         </div>
       )}
+      {canCreate && params.error && <p className="form-error" role="alert">{params.error}</p>}
       {canCreate && <BookingForm action={createBooking} clients={clients.data ?? []} venues={venues.data ?? []} roles={roles.data ?? []} />}
-      <div className="card table">
+      <div className="card table desktop-bookings">
         <table>
           <thead><tr><th>When</th><th>Client</th><th>Role</th><th>Cover</th><th>Charge</th><th>Status</th></tr></thead>
           <tbody>
@@ -70,6 +71,20 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
             })}
           </tbody>
         </table>
+      </div>
+      <div className="bookingcards">
+        {(bookings.data ?? []).length === 0 && <div className="card"><p>No bookings yet. Create one when a venue asks for staff.</p></div>}
+        {(bookings.data ?? []).map((booking) => {
+          const filled = (booking.shift_positions ?? []).filter((position) => position.status === "assigned" || position.status === "completed").length;
+          return (
+            <Link className="card bookingcard" href={`/agency/bookings/${booking.id}`} key={booking.id}>
+              <b>{one(booking.clients)?.company_name} · {one(booking.job_roles)?.name}</b>
+              <span>{one(booking.venues)?.name} · {formatWhen(booking.starts_at)}</span>
+              <span>{filled}/{booking.workers_required} filled · {formatPounds(Number(booking.charge_rate))}/hr</span>
+              <span className="pill">{labelStatus(booking.status)}</span>
+            </Link>
+          );
+        })}
       </div>
     </>
   );

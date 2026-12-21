@@ -35,7 +35,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
           <div className="clientrow" key={client.id}>
             <div className="grow">
               <b>{client.company_name}</b>
-              <span>{client.email}</span>
+              <span>{[client.main_contact_name, client.phone, client.email].filter(Boolean).join(" · ")}</span>
               {(client.venues ?? []).map((venue) => (
                 <form action={updateVenuePin} key={venue.id} className="approve-actions">
                   <span>{venue.name}{venue.latitude != null ? ` · pin ${venue.latitude}, ${venue.longitude}` : " · no clock-in pin"}</span>

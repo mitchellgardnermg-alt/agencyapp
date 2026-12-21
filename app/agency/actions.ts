@@ -402,6 +402,32 @@ export async function updateVenuePin(formData: FormData) {
   redirect("/agency/clients?notice=Venue pin saved. Workers must clock in within 200 metres.");
 }
 
+export async function acceptApplication(formData: FormData) {
+  const session = await requireRole(SCHEDULER_ROLES);
+  const bookingId = Number(formData.get("bookingId"));
+  const applicationId = Number(formData.get("applicationId"));
+  const back = `/agency/bookings/${bookingId || ""}`;
+  await requireWritable(session, back);
+  if (!applicationId) fail(back, "Choose an application");
+  const { error } = await session.supabase.rpc("accept_shift_application", { p_application_id: applicationId });
+  if (error) fail(back, friendlyError(error));
+  revalidatePath(back);
+  redirect(`${back}?notice=Application accepted`);
+}
+
+export async function declineApplication(formData: FormData) {
+  const session = await requireRole(SCHEDULER_ROLES);
+  const bookingId = Number(formData.get("bookingId"));
+  const applicationId = Number(formData.get("applicationId"));
+  const back = `/agency/bookings/${bookingId || ""}`;
+  await requireWritable(session, back);
+  if (!applicationId) fail(back, "Choose an application");
+  const { error } = await session.supabase.rpc("decline_shift_application", { p_application_id: applicationId });
+  if (error) fail(back, friendlyError(error));
+  revalidatePath(back);
+  redirect(`${back}?notice=Application declined`);
+}
+
 export async function assignWorker(formData: FormData) {
   const session = await requireRole(SCHEDULER_ROLES);
   await requireWritable(session, `/agency/bookings/${Number(formData.get("bookingId")) || ""}`);

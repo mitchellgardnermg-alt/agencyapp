@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { shiftInterval } from "@/lib/dates";
 import { friendlyError } from "@/lib/errors";
+import { clientProfileSchema } from "@/lib/domain/profile";
 import { requireRole } from "@/lib/session";
 
 function fail(message: string): never {
@@ -41,4 +42,20 @@ export async function requestBooking(formData: FormData) {
   if (error) fail(friendlyError(error));
   revalidatePath("/client/bookings");
   redirect("/client/bookings?notice=Request sent to the agency");
+}
+
+export async function updateClientProfile(formData: FormData) {
+  const session = await requireRole(["client"]);
+  const parsed = clientProfileSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    redirect(`/client/profile?error=${encodeURIComponent(parsed.error.issues[0]?.message ?? "Check your details")}`);
+  }
+  const { error } = await session.supabase.rpc("update_own_client_profile", {
+    p_contact: parsed.data.contact,
+    p_phone: parsed.data.phone || null,
+    p_email: parsed.data.email,
+  });
+  if (error) redirect(`/client/profile?error=${encodeURIComponent(friendlyError(error))}`);
+  revalidatePath("/client/profile");
+  redirect("/client/profile?notice=Profile saved");
 }

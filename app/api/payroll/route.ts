@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { payrollCsv, type PayrollFormat } from "@/lib/domain/billing";
+import { payrollCsv } from "@/lib/domain/billing";
+import { payrollFilename, payrollFormatFromQuery } from "@/lib/domain/payroll-format";
 import { one } from "@/lib/rows";
 import { createClient } from "@/lib/supabase/server";
 import { friendlyError } from "@/lib/errors";
@@ -21,8 +22,8 @@ export async function GET(request: Request) {
   if (error) return NextResponse.json({ error: friendlyError(error) }, { status: 400 });
 
   const requested = new URL(request.url).searchParams.get("format");
-  const format: PayrollFormat = requested === "generic" || requested === "xero" ? requested : "standard";
-  const filename = format === "standard" ? "payroll.csv" : `payroll-${format}.csv`;
+  const format = payrollFormatFromQuery(requested);
+  const filename = payrollFilename(format);
   const csv = payrollCsv((data ?? []).map((row) => ({
     status: row.status,
     employeeNumber: one(row.workers)?.employee_number ?? "",
@@ -31,7 +32,7 @@ export async function GET(request: Request) {
     startsAt: one(row.bookings)?.starts_at ?? "",
     payableMinutes: row.payable_minutes,
     payRate: Number(row.pay_rate),
-  })));
+  })), format);
 
   return new NextResponse(csv, {
     headers: {

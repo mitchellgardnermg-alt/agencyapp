@@ -1,5 +1,6 @@
 import { dropShift } from "@/app/employee/actions";
 import { Flash } from "@/components/flash";
+import { canDropShift } from "@/lib/domain/drop-shift";
 import { formatWhen, labelStatus } from "@/lib/format";
 import { requireRole } from "@/lib/session";
 import { loadWorkspace } from "@/lib/workspace";
@@ -17,7 +18,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
       <div className="card">
         {shifts.length === 0 && <p>No assigned shifts yet.</p>}
         {shifts.map((shift) => {
-          const upcoming = new Date(shift.startsAt) > now && shift.attendanceStatus !== "clocked_in" && shift.attendanceStatus !== "clocked_out";
+          const upcoming = canDropShift(shift, now);
           return (
             <div className="clientrow" key={shift.positionId}>
               <div className="grow"><b>{shift.client} · {shift.roleName}</b><span>{shift.venue} · {formatWhen(shift.startsAt)}</span></div>

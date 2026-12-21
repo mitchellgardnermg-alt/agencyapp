@@ -15,7 +15,7 @@ export default async function WorkerPage({ params, searchParams }: { params: Pro
   const query = await searchParams;
   const session = await requireRole(STAFF_ROLES);
   const workerId = Number(id);
-  const { data: worker } = await must(session.supabase.from("workers").select("id, display_name, email, phone, status, right_to_work_status, employee_number, preferred_locations, postcode, latitude, longitude, worker_roles(pay_rate, job_roles(name))").eq("id", workerId).eq("agency_id", session.membership.agency_id).maybeSingle());
+  const { data: worker } = await must(session.supabase.from("workers").select("id, display_name, email, phone, status, right_to_work_status, employee_number, preferred_locations, postcode, latitude, longitude, address, emergency_contact, worker_roles(pay_rate, job_roles(name))").eq("id", workerId).eq("agency_id", session.membership.agency_id).maybeSingle());
   if (!worker) notFound();
   const { data: documents } = await must(session.supabase.from("worker_documents").select("id, document_type, status, share_code, checked_on, expires_on, storage_path, created_at").eq("worker_id", worker.id).order("created_at", { ascending: false }));
   const today = londonToday();
@@ -28,11 +28,14 @@ export default async function WorkerPage({ params, searchParams }: { params: Pro
       <div className="intro">
         <div>
           <h2>{worker.display_name}</h2>
-          <p>{worker.email} · {worker.employee_number} · {labelStatus(worker.status)}</p>
+          <p>{worker.email} · {worker.employee_number} · {labelStatus(worker.status)}{worker.phone ? ` · ${worker.phone}` : ""}</p>
         </div>
         <Link className="secondary" href="/agency/people">All workers</Link>
       </div>
       <div className="card">
+        <h3>Contact</h3>
+        <p>{addressLine(worker.address) || "No address on file."}</p>
+        <p>{emergencyLine(worker.emergency_contact) || "No emergency contact on file."}</p>
         <h3>Roles and pay</h3>
         {(worker.worker_roles ?? []).map((role, index) => <p key={index}>{one(role.job_roles)?.name} · £{Number(role.pay_rate).toFixed(2)} per hour</p>)}
         {(worker.worker_roles ?? []).length === 0 && <p>No role rate yet.</p>}
@@ -87,4 +90,19 @@ export default async function WorkerPage({ params, searchParams }: { params: Pro
       {canReview && <DocumentForm workerId={worker.id} />}
     </>
   );
+}
+
+function addressLine(value: unknown) {
+  if (!value || typeof value !== "object") return "";
+  const address = value as Record<string, unknown>;
+  return [address.line1, address.city, address.postcode].filter((part) => typeof part === "string" && part).join(", ");
+}
+
+function emergencyLine(value: unknown) {
+  if (!value || typeof value !== "object") return "";
+  const contact = value as Record<string, unknown>;
+  const name = typeof contact.name === "string" ? contact.name : "";
+  const phone = typeof contact.phone === "string" ? contact.phone : "";
+  if (!name && !phone) return "";
+  return `Emergency: ${[name, phone].filter(Boolean).join(" · ")}`;
 }

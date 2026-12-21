@@ -22,7 +22,7 @@ export function NotificationList({ rows, timeZone, next }: { rows: NotificationR
         {unread && (
           <form action={markNotificationsRead}>
             <input type="hidden" name="next" value={next} />
-            <button className="secondary" type="submit">Mark all read</button>
+            <button className="secondary mark-all" type="submit">Mark all read</button>
           </form>
         )}
       </div>
