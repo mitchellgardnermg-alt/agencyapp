@@ -4,8 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { shiftInterval } from "@/lib/dates";
-import { friendlyError } from "@/lib/errors";
-import { clientProfileSchema } from "@/lib/domain/profile";
+import { friendlyError, missingDatabaseChange } from "@/lib/errors";
+import { clientAddresses, clientProfileSchema, firstFieldErrors, type ProfileActionState } from "@/lib/domain/profile";
 import { requireRole } from "@/lib/session";
 
 function fail(message: string): never {
@@ -44,18 +44,34 @@ export async function requestBooking(formData: FormData) {
   redirect("/client/bookings?notice=Request sent to the agency");
 }
 
-export async function updateClientProfile(formData: FormData) {
+export async function updateClientProfile(_state: ProfileActionState, formData: FormData): Promise<ProfileActionState> {
   const session = await requireRole(["client"]);
+  if (!session.membership.client_id) return { formError: "This sign-in is not linked to a client record yet" };
   const parsed = clientProfileSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) {
-    redirect(`/client/profile?error=${encodeURIComponent(parsed.error.issues[0]?.message ?? "Check your details")}`);
-  }
-  const { error } = await session.supabase.rpc("update_own_client_profile", {
+  if (!parsed.success) return { formError: "Check the highlighted fields", fieldErrors: firstFieldErrors(parsed.error) };
+  const addresses = clientAddresses(parsed.data);
+  const contact = {
     p_contact: parsed.data.contact,
     p_phone: parsed.data.phone || null,
     p_email: parsed.data.email,
+  };
+  let { error } = await session.supabase.rpc("update_own_client_profile", {
+    ...contact,
+    p_company: parsed.data.company,
+    p_line1: addresses.address.line1,
+    p_city: addresses.address.city,
+    p_postcode: addresses.address.postcode,
+    p_billing_line1: addresses.billing.line1,
+    p_billing_city: addresses.billing.city,
+    p_billing_postcode: addresses.billing.postcode,
   });
-  if (error) redirect(`/client/profile?error=${encodeURIComponent(friendlyError(error))}`);
+  let savedEarlierFields = false;
+  if (error && missingDatabaseChange(error)) {
+    savedEarlierFields = true;
+    ({ error } = await session.supabase.rpc("update_own_client_profile", contact));
+  }
+  if (error) return { formError: friendlyError(error) };
   revalidatePath("/client/profile");
-  redirect("/client/profile?notice=Profile saved");
+  revalidatePath("/client", "layout");
+  redirect(`/client/profile?notice=${encodeURIComponent(savedEarlierFields ? "Contact details saved. Company name and addresses need the database update." : "Profile saved")}`);
 }

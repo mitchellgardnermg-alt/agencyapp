@@ -1,60 +1,135 @@
-import { requestErasure, updateWorkerProfile } from "@/app/employee/actions";
+import { removeWorkerPhoto, requestErasure, updateWorkerPhoto, updateWorkerProfile } from "@/app/employee/actions";
+import { Completeness } from "@/components/completeness";
 import { DocumentForm } from "@/components/document-form";
+import { FieldError, ProfileForm, SaveButton } from "@/components/profile-form";
+import { DocumentRows, QualificationList } from "@/components/qualification-list";
 import { Flash } from "@/components/flash";
-import { documentExpiryState } from "@/lib/domain/assignment";
 import { londonToday } from "@/lib/dates";
-import { formatDate, labelStatus } from "@/lib/format";
+import { textField, workerCompleteness } from "@/lib/domain/profile";
+import { isQualification } from "@/lib/domain/qualifications";
+import { labelStatus } from "@/lib/format";
+import { signedAvatarUrl } from "@/lib/avatars";
 import { requireRole } from "@/lib/session";
-import { must } from "@/lib/errors";
-
-function jsonField(value: unknown, key: string) {
-  if (!value || typeof value !== "object") return "";
-  const field = (value as Record<string, unknown>)[key];
-  return typeof field === "string" ? field : "";
-}
+import { missingDatabaseChange, must } from "@/lib/errors";
 
 export default async function ProfilePage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
   const params = await searchParams;
   const session = await requireRole(["worker"]);
   const workerId = session.membership.worker_id;
   if (!workerId) return <p className="form-error">This sign-in is not linked to a worker record yet.</p>;
-  const [{ data: worker }, { data: documents }] = await Promise.all([
-    must(session.supabase.from("workers").select("display_name, email, phone, right_to_work_status, address, emergency_contact").eq("id", workerId).maybeSingle()),
+  const fullWorker = await session.supabase.from("workers").select("display_name, email, phone, right_to_work_status, address, emergency_contact, preferred_locations, max_travel_miles, date_of_birth").eq("id", workerId).maybeSingle();
+  const workerQuery = fullWorker.error && missingDatabaseChange(fullWorker.error)
+    ? session.supabase.from("workers").select("display_name, email, phone, right_to_work_status, address, emergency_contact, preferred_locations, max_travel_miles").eq("id", workerId).maybeSingle()
+    : Promise.resolve(fullWorker);
+  const [{ data: worker }, { data: profile }, { data: documents }] = await Promise.all([
+    must(workerQuery),
+    must(session.supabase.from("profiles").select("avatar_path").eq("id", session.user.id).maybeSingle()),
     must(session.supabase.from("worker_documents").select("id, document_type, status, expires_on, checked_on").eq("worker_id", workerId).order("created_at", { ascending: false })),
   ]);
   const today = londonToday();
+  const rows = documents ?? [];
+  const photoUrl = await signedAvatarUrl(session.supabase, profile?.avatar_path);
+  const hasRightToWork = rows.some((document) => document.document_type === "right_to_work" && document.status !== "rejected");
+  const hasFoodHygiene = rows.some((document) => document.document_type === "food_hygiene_l2" && document.status !== "rejected");
+  const score = workerCompleteness({
+    name: worker?.display_name ?? "",
+    phone: worker?.phone ?? "",
+    line1: textField(worker?.address, "line1"),
+    city: textField(worker?.address, "city"),
+    postcode: textField(worker?.address, "postcode"),
+    emergencyName: textField(worker?.emergency_contact, "name"),
+    emergencyPhone: textField(worker?.emergency_contact, "phone"),
+    dateOfBirth: worker && "date_of_birth" in worker && typeof worker.date_of_birth === "string" ? worker.date_of_birth : "",
+    hasPhoto: Boolean(profile?.avatar_path),
+    hasRightToWork,
+    hasFoodHygiene,
+  });
+  const areas = (worker?.preferred_locations ?? []).join(", ");
 
   return (
     <>
       <Flash error={params.error} notice={params.notice} />
-      <div className="intro"><div><h2>{worker?.display_name}</h2><p>{worker?.email}{worker?.phone ? ` · ${worker.phone}` : ""}</p></div></div>
-      <form action={updateWorkerProfile} className="card form">
-        <h3 className="wide2">Your details</h3>
-        <p className="wide2">The agency sees these changes in the audit log. Pay rates and documents stay with the agency.</p>
-        <label>Name<input name="name" required minLength={2} maxLength={120} defaultValue={worker?.display_name ?? ""} /></label>
-        <label>Phone<input name="phone" maxLength={30} defaultValue={worker?.phone ?? ""} /></label>
-        <label className="wide2">Address<input name="line1" maxLength={160} defaultValue={jsonField(worker?.address, "line1")} /></label>
-        <label>City<input name="city" maxLength={80} defaultValue={jsonField(worker?.address, "city")} /></label>
-        <label>Postcode<input name="postcode" maxLength={12} defaultValue={jsonField(worker?.address, "postcode")} /></label>
-        <label>Emergency contact<input name="emergencyName" maxLength={120} defaultValue={jsonField(worker?.emergency_contact, "name")} /></label>
-        <label>Emergency phone<input name="emergencyPhone" maxLength={30} defaultValue={jsonField(worker?.emergency_contact, "phone")} /></label>
-        <div className="modalfoot wide2"><button className="primary" type="submit">Save details</button></div>
-      </form>
+      <div className="intro"><div><h2>Your profile</h2><p>{worker?.email}. The agency sees these changes in the audit log. Pay rates stay with the agency.</p></div></div>
+      <Completeness score={score} />
       <div className="card">
-        <h3>Your documents</h3>
-        <p>Right to work is {labelStatus(worker?.right_to_work_status ?? "pending")}. You can submit evidence here. The agency verifies it.</p>
-        {(documents ?? []).length === 0 && <p>Nothing uploaded yet.</p>}
-        {(documents ?? []).map((document) => (
-          <div className="doc" key={document.id}>
-            <div className="grow">
-              <b>{document.document_type === "food_hygiene_l2" ? "Food hygiene Level 2" : "Right to work"}</b>
-              <span>{labelStatus(document.status)}{document.expires_on ? ` · expires ${formatDate(document.expires_on)}` : ""}</span>
-            </div>
-            {documentExpiryState(document.expires_on, today) === "expired" && <span className="pill red">Expired</span>}
+        <h3>Profile photo</h3>
+        <div className="photobox">
+          {photoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={photoUrl} alt="" />
+          ) : (
+            <i className="avatar">{(worker?.display_name ?? "W").slice(0, 1).toUpperCase()}</i>
+          )}
+          <div className="grow">
+            <p>Clients see this photo on the workers assigned to their shifts.</p>
+            <form action={updateWorkerPhoto} className="photoactions">
+              <label className="wide2">Photo<input name="photo" type="file" accept="image/png,image/jpeg,image/webp" required /></label>
+              <div className="modalfoot wide2"><button className="primary" type="submit">{photoUrl ? "Replace photo" : "Upload photo"}</button></div>
+            </form>
+            {photoUrl && (
+              <form action={removeWorkerPhoto}>
+                <button className="secondary" type="submit">Remove photo</button>
+              </form>
+            )}
           </div>
-        ))}
+        </div>
       </div>
-      <DocumentForm workerId={workerId} />
+      <ProfileForm action={updateWorkerProfile}>
+        <h3 className="wide2">Your details</h3>
+        <label>Full name
+          <input name="name" required minLength={2} maxLength={120} defaultValue={worker?.display_name ?? ""} autoComplete="name" />
+          <FieldError name="name" />
+        </label>
+        <label>Phone
+          <input name="phone" maxLength={30} defaultValue={worker?.phone ?? ""} autoComplete="tel" inputMode="tel" />
+          <FieldError name="phone" />
+        </label>
+        <label>Date of birth
+          <input name="dateOfBirth" type="date" defaultValue={worker && "date_of_birth" in worker && typeof worker.date_of_birth === "string" ? worker.date_of_birth : ""} />
+          <FieldError name="dateOfBirth" />
+        </label>
+        <label>Areas you can work
+          <input name="areas" maxLength={400} defaultValue={areas} placeholder="Southwark, City, Canary Wharf" />
+          <FieldError name="areas" />
+        </label>
+        <label className="wide2">Address
+          <input name="line1" maxLength={160} defaultValue={textField(worker?.address, "line1")} autoComplete="address-line1" />
+          <FieldError name="line1" />
+        </label>
+        <label>City
+          <input name="city" maxLength={80} defaultValue={textField(worker?.address, "city")} autoComplete="address-level2" />
+          <FieldError name="city" />
+        </label>
+        <label>Postcode
+          <input name="postcode" maxLength={12} defaultValue={textField(worker?.address, "postcode")} autoComplete="postal-code" />
+          <FieldError name="postcode" />
+        </label>
+        <label>Furthest travel (miles)
+          <input name="maxTravel" inputMode="decimal" defaultValue={worker?.max_travel_miles ?? ""} />
+          <FieldError name="maxTravel" />
+        </label>
+        <label>Emergency contact
+          <input name="emergencyName" maxLength={120} defaultValue={textField(worker?.emergency_contact, "name")} />
+          <FieldError name="emergencyName" />
+        </label>
+        <label>Emergency phone
+          <input name="emergencyPhone" maxLength={30} defaultValue={textField(worker?.emergency_contact, "phone")} inputMode="tel" />
+          <FieldError name="emergencyPhone" />
+        </label>
+        <label className="wide2">Relationship
+          <input name="emergencyRelationship" maxLength={80} defaultValue={textField(worker?.emergency_contact, "relationship")} placeholder="Partner, parent, friend" />
+          <FieldError name="emergencyRelationship" />
+        </label>
+        <div className="modalfoot wide2"><SaveButton>Save details</SaveButton></div>
+      </ProfileForm>
+      <QualificationList documents={rows} today={today} />
+      <DocumentForm workerId={workerId} focus="qualifications" />
+      <div className="card">
+        <h3>Right to work</h3>
+        <p>Right to work is {labelStatus(worker?.right_to_work_status ?? "pending")}. You can submit evidence here. The agency verifies it, and it is kept for your employment and for two years after you leave.</p>
+        <DocumentRows documents={rows.filter((document) => !isQualification(document.document_type))} today={today} />
+      </div>
+      <DocumentForm workerId={workerId} focus="compliance" />
       <div className="card">
         <h3>Your data</h3>
         <p>You can download a copy of the details this agency holds, or ask them to anonymise your record. Right-to-work evidence is kept for your employment and for two years after you leave.</p>

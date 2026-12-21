@@ -1,4 +1,5 @@
 import { documentExpiryState } from "@/lib/domain/assignment";
+import { documentLabel } from "@/lib/domain/qualifications";
 import { londonToday } from "@/lib/dates";
 import { formatDate, labelStatus } from "@/lib/format";
 import { openWorkerFrame, workerProfile } from "@/lib/platform/preview";
@@ -22,7 +23,7 @@ export default async function WorkerPreviewProfile({ params }: { params: Promise
         {profile.documents.map((document) => (
           <div className="doc" key={document.id}>
             <div className="grow">
-              <b>{document.documentType === "food_hygiene_l2" ? "Food hygiene Level 2" : "Right to work"}</b>
+              <b>{documentLabel(document.documentType)}</b>
               <span>{labelStatus(document.status)}{document.expiresOn ? ` · expires ${formatDate(document.expiresOn)}` : ""}</span>
             </div>
             {documentExpiryState(document.expiresOn, today) === "expired" && <span className="pill red">Expired</span>}

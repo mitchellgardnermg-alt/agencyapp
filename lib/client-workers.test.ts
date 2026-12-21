@@ -10,8 +10,10 @@ describe("client assigned workers", () => {
       photoPath: "1/user/photo.jpg",
       rightToWork: "verified",
       foodHygiene: "verified",
+      qualifications: [{ type: "personal_licence", status: "verified", expiresOn: "2027-01-01" }],
     });
     expect(worker.phone).toBe("07123456789");
+    expect(worker.qualifications[0]?.type).toBe("personal_licence");
     expect(workerNames([worker, "Other"])).toBe("Test Worker, Other");
   });
 

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { friendlyError, must } from "@/lib/errors";
+import { friendlyError, missingDatabaseChange, must } from "@/lib/errors";
 import { getSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -12,9 +12,13 @@ async function workerSession() {
 
 async function exportPayload(session: NonNullable<Awaited<ReturnType<typeof workerSession>>>) {
   const workerId = session.membership!.worker_id!;
+  const fullWorker = await session.supabase.from("workers").select("display_name, email, phone, employee_number, status, right_to_work_status, left_on, address, emergency_contact, preferred_locations, max_travel_miles, date_of_birth").eq("id", workerId).maybeSingle();
+  const workerQuery = fullWorker.error && missingDatabaseChange(fullWorker.error)
+    ? session.supabase.from("workers").select("display_name, email, phone, employee_number, status, right_to_work_status, left_on, address, emergency_contact, preferred_locations, max_travel_miles").eq("id", workerId).maybeSingle()
+    : Promise.resolve(fullWorker);
   const [{ data: profile }, { data: worker }, { data: documents }, { data: timesheets }, { data: shifts }] = await Promise.all([
     must(session.supabase.from("profiles").select("full_name, email, phone").eq("id", session.user!.id).maybeSingle()),
-    must(session.supabase.from("workers").select("display_name, email, phone, employee_number, status, right_to_work_status, left_on").eq("id", workerId).maybeSingle()),
+    must(workerQuery),
     must(session.supabase.from("worker_documents").select("document_type, status, expires_on, checked_on, created_at").eq("worker_id", workerId)),
     must(session.supabase.from("timesheets").select("status, payable_minutes, pay_rate, worked_minutes, break_minutes").eq("worker_id", workerId)),
     must(session.supabase.from("shift_offers").select("status, expires_at, offered_at").eq("worker_id", workerId)),

@@ -7,8 +7,8 @@ import { shiftInterval } from "@/lib/dates";
 import { requireRole } from "@/lib/session";
 import { parseAvailabilityKind } from "@/lib/domain/availability-kind";
 import { offerResultNotice } from "@/lib/domain/offers";
-import { workerProfileSchema } from "@/lib/domain/profile";
-import { friendlyError } from "@/lib/errors";
+import { avatarExtension, firstFieldErrors, preferredAreas, workerProfileSchema, type ProfileActionState } from "@/lib/domain/profile";
+import { friendlyError, missingDatabaseChange } from "@/lib/errors";
 
 function fail(message: string, path = "/employee/availability"): never {
   redirect(`${path}?error=${encodeURIComponent(message)}`);
@@ -91,12 +91,12 @@ export async function applyToBooking(formData: FormData) {
   redirect("/employee/offers?notice=Application sent to the agency");
 }
 
-export async function updateWorkerProfile(formData: FormData) {
+export async function updateWorkerProfile(_state: ProfileActionState, formData: FormData): Promise<ProfileActionState> {
   const session = await requireRole(["worker"]);
-  if (!session.membership.worker_id) fail("This sign-in is not linked to a worker record yet", "/employee/profile");
+  if (!session.membership.worker_id) return { formError: "This sign-in is not linked to a worker record yet" };
   const parsed = workerProfileSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) fail(parsed.error.issues[0]?.message ?? "Check your details", "/employee/profile");
-  const { error } = await session.supabase.rpc("update_own_worker_profile", {
+  if (!parsed.success) return { formError: "Check the highlighted fields", fieldErrors: firstFieldErrors(parsed.error) };
+  const details = {
     p_name: parsed.data.name,
     p_phone: parsed.data.phone || null,
     p_line1: parsed.data.line1 || null,
@@ -104,10 +104,70 @@ export async function updateWorkerProfile(formData: FormData) {
     p_postcode: parsed.data.postcode || null,
     p_emergency_name: parsed.data.emergencyName || null,
     p_emergency_phone: parsed.data.emergencyPhone || null,
+  };
+  let { error } = await session.supabase.rpc("update_own_worker_profile", {
+    ...details,
+    p_emergency_relationship: parsed.data.emergencyRelationship || null,
+    p_areas: preferredAreas(parsed.data).join(", "),
+    p_max_travel: parsed.data.maxTravel || null,
+    p_date_of_birth: parsed.data.dateOfBirth || null,
   });
+  let savedEarlierFields = false;
+  if (error && missingDatabaseChange(error)) {
+    savedEarlierFields = true;
+    ({ error } = await session.supabase.rpc("update_own_worker_profile", details));
+  }
+  if (error) return { formError: friendlyError(error) };
+  revalidatePath("/employee/profile");
+  revalidatePath("/employee", "layout");
+  redirect(`/employee/profile?notice=${encodeURIComponent(savedEarlierFields ? "Profile saved. Date of birth, areas, travel and emergency relationship need the database update." : "Profile saved")}`);
+}
+
+export async function updateWorkerPhoto(formData: FormData) {
+  const session = await requireRole(["worker"]);
+  if (!session.membership.worker_id) fail("This sign-in is not linked to a worker record yet", "/employee/profile");
+  const file = formData.get("photo");
+  if (!(file instanceof File) || file.size === 0) fail("Choose a photo", "/employee/profile");
+  const extension = avatarExtension(file.type, file.size);
+  if (!extension) fail("Upload a PNG, JPEG or WebP photo, up to 2 MB", "/employee/profile");
+  const folder = `${session.membership.agency_id}/${session.user.id}`;
+  const removed = await clearAvatarFolder(session.supabase, folder);
+  if (removed) fail(removed, "/employee/profile");
+  const path = `${folder}/avatar.${extension}`;
+  const { error: uploadError } = await session.supabase.storage.from("avatars").upload(path, file, {
+    contentType: file.type,
+    upsert: true,
+  });
+  if (uploadError) fail(friendlyError(uploadError), "/employee/profile");
+  const { error } = await session.supabase.rpc("set_own_avatar_path", { p_path: path });
+  if (error && missingDatabaseChange(error)) fail("Profile photos need the database update before they can be saved", "/employee/profile");
   if (error) fail(friendlyError(error), "/employee/profile");
   revalidatePath("/employee/profile");
-  redirect("/employee/profile?notice=Profile saved");
+  revalidatePath("/employee", "layout");
+  redirect("/employee/profile?notice=Photo saved");
+}
+
+export async function removeWorkerPhoto() {
+  const session = await requireRole(["worker"]);
+  if (!session.membership.worker_id) fail("This sign-in is not linked to a worker record yet", "/employee/profile");
+  const folder = `${session.membership.agency_id}/${session.user.id}`;
+  const removed = await clearAvatarFolder(session.supabase, folder);
+  if (removed) fail(removed, "/employee/profile");
+  const { error } = await session.supabase.rpc("set_own_avatar_path", { p_path: null });
+  if (error && missingDatabaseChange(error)) fail("Profile photos need the database update before they can be saved", "/employee/profile");
+  if (error) fail(friendlyError(error), "/employee/profile");
+  revalidatePath("/employee/profile");
+  revalidatePath("/employee", "layout");
+  redirect("/employee/profile?notice=Photo removed");
+}
+
+async function clearAvatarFolder(supabase: Awaited<ReturnType<typeof requireRole>>["supabase"], folder: string) {
+  const { data, error } = await supabase.storage.from("avatars").list(folder);
+  if (error) return friendlyError(error);
+  const paths = (data ?? []).filter((item) => item.name).map((item) => `${folder}/${item.name}`);
+  if (paths.length === 0) return null;
+  const { error: removeError } = await supabase.storage.from("avatars").remove(paths);
+  return removeError ? friendlyError(removeError) : null;
 }
 
 export async function requestErasure(formData: FormData) {

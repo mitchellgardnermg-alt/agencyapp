@@ -133,3 +133,25 @@ label.matchrow input { width: auto; height: auto; }
   .bookingcards { display: grid; }
   .intro .mark-all { display: inline-flex; }
 }
+.field-error { display: block; color: #b42318; font-size: 13px; margin-top: 4px; }
+.completeness .bar { height: 8px; background: #e8eef8; border-radius: 99px; overflow: hidden; margin: 8px 0; }
+.completeness .bar i { display: block; height: 100%; background: var(--blue); width: 0; }
+.completeness p { margin: 0; color: var(--muted); }
+.photobox { display: flex; gap: 16px; align-items: flex-start; }
+.photobox img, .photobox .avatar { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; background: #e5eeff; color: #2865e8; display: grid; place-items: center; font-style: normal; font-weight: 800; font-size: 28px; flex: 0 0 auto; }
+.photoactions { display: grid; gap: 10px; margin-top: 8px; }
+.profilehead { display: flex; gap: 14px; align-items: center; }
+.profilehead img, .profilehead i { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; background: #e5eeff; color: #2865e8; display: grid; place-items: center; font-style: normal; font-weight: 800; font-size: 24px; flex: 0 0 auto; }
+.user { display: flex; align-items: center; gap: 10px; }
+.user img { width: 40px; height: 40px; border-radius: 12px; object-fit: cover; }
+.nameline { display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; }
+.nameline img, .face { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; flex: 0 0 auto; }
+.nameline span { display: block; }
+.personline { display: flex; align-items: center; gap: 10px; }
+.checkline { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.checkline input { width: auto; height: auto; }
+@media (max-width: 760px) {
+  .form .modalfoot, .photoactions { display: grid; }
+  .form .modalfoot button, .photoactions button { width: 100%; }
+  .photobox { flex-direction: column; }
+}

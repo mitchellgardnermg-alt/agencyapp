@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createWorker } from "@/app/agency/actions";
 import { Flash } from "@/components/flash";
+import { signedAvatarMap } from "@/lib/avatars";
 import { formatPounds, labelStatus } from "@/lib/format";
 import { one } from "@/lib/rows";
 import { requireRole, SCHEDULER_ROLES, STAFF_ROLES } from "@/lib/session";
@@ -11,10 +12,11 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   const session = await requireRole(STAFF_ROLES);
   const agencyId = session.membership.agency_id;
   const [workers, roles] = await Promise.all([
-    must(session.supabase.from("workers").select("id, display_name, email, status, right_to_work_status, employee_number, worker_roles(pay_rate, job_roles(name))").eq("agency_id", agencyId).order("display_name")),
+    must(session.supabase.from("workers").select("id, display_name, email, status, right_to_work_status, employee_number, profiles(avatar_path), worker_roles(pay_rate, job_roles(name))").eq("agency_id", agencyId).order("display_name")),
     must(session.supabase.from("job_roles").select("id, name").eq("agency_id", agencyId).eq("active", true).order("name")),
   ]);
   const canAdd = (SCHEDULER_ROLES as readonly string[]).includes(session.membership.role);
+  const photos = await signedAvatarMap(session.supabase, (workers.data ?? []).map((worker) => one(worker.profiles)?.avatar_path));
 
   return (
     <>
@@ -42,9 +44,18 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
             {(workers.data ?? []).length === 0 && <tr><td colSpan={5}><b>No workers yet</b><span>Add the first person above.</span></td></tr>}
             {(workers.data ?? []).map((worker) => {
               const role = worker.worker_roles?.[0];
+              const photo = photos.get(one(worker.profiles)?.avatar_path ?? "");
               return (
                 <tr key={worker.id}>
-                  <td><Link href={`/agency/people/${worker.id}`}><b>{worker.display_name}</b></Link><span>{worker.email}</span></td>
+                  <td>
+                    <Link className="nameline" href={`/agency/people/${worker.id}`}>
+                      {photo ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={photo} alt="" />
+                      ) : null}
+                      <span><b>{worker.display_name}</b><span>{worker.email}</span></span>
+                    </Link>
+                  </td>
                   <td>{one(role?.job_roles)?.name ?? "No role"}</td>
                   <td>{role ? `${formatPounds(Number(role.pay_rate))}/hr` : "—"}</td>
                   <td><span className="pill">{labelStatus(worker.right_to_work_status)}</span></td>

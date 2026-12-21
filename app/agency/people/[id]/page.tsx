@@ -3,38 +3,56 @@ import { notFound } from "next/navigation";
 import { resendWorkerLink, reviewDocument, saveWorkerLocation } from "@/app/agency/actions";
 import { DocumentForm } from "@/components/document-form";
 import { Flash } from "@/components/flash";
+import { QualificationList } from "@/components/qualification-list";
+import { signedAvatarUrl } from "@/lib/avatars";
 import { documentExpiryState } from "@/lib/domain/assignment";
+import { documentLabel } from "@/lib/domain/qualifications";
+import { textField } from "@/lib/domain/profile";
 import { londonToday } from "@/lib/dates";
 import { formatDate, labelStatus } from "@/lib/format";
 import { one } from "@/lib/rows";
 import { requireRole, SCHEDULER_ROLES, STAFF_ROLES } from "@/lib/session";
-import { must } from "@/lib/errors";
+import { missingDatabaseChange, must } from "@/lib/errors";
 
 export default async function WorkerPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; notice?: string }> }) {
   const { id } = await params;
   const query = await searchParams;
   const session = await requireRole(STAFF_ROLES);
   const workerId = Number(id);
-  const { data: worker } = await must(session.supabase.from("workers").select("id, display_name, email, phone, status, right_to_work_status, employee_number, preferred_locations, postcode, latitude, longitude, address, emergency_contact, worker_roles(pay_rate, job_roles(name))").eq("id", workerId).eq("agency_id", session.membership.agency_id).maybeSingle());
+  const fullWorker = await session.supabase.from("workers").select("id, display_name, email, phone, status, right_to_work_status, employee_number, preferred_locations, max_travel_miles, date_of_birth, postcode, latitude, longitude, address, emergency_contact, profiles(avatar_path), worker_roles(pay_rate, job_roles(name))").eq("id", workerId).eq("agency_id", session.membership.agency_id).maybeSingle();
+  const { data: worker } = fullWorker.error && missingDatabaseChange(fullWorker.error)
+    ? await must(session.supabase.from("workers").select("id, display_name, email, phone, status, right_to_work_status, employee_number, preferred_locations, max_travel_miles, postcode, latitude, longitude, address, emergency_contact, profiles(avatar_path), worker_roles(pay_rate, job_roles(name))").eq("id", workerId).eq("agency_id", session.membership.agency_id).maybeSingle())
+    : await must(Promise.resolve(fullWorker));
   if (!worker) notFound();
   const { data: documents } = await must(session.supabase.from("worker_documents").select("id, document_type, status, share_code, checked_on, expires_on, storage_path, created_at").eq("worker_id", worker.id).order("created_at", { ascending: false }));
   const today = londonToday();
   const canReview = (SCHEDULER_ROLES as readonly string[]).includes(session.membership.role);
   const canInvite = (SCHEDULER_ROLES as readonly string[]).includes(session.membership.role);
+  const photoUrl = await signedAvatarUrl(session.supabase, one(worker.profiles)?.avatar_path);
 
   return (
     <>
       <Flash error={query.error} notice={query.notice} />
       <div className="intro">
-        <div>
-          <h2>{worker.display_name}</h2>
-          <p>{worker.email} · {worker.employee_number} · {labelStatus(worker.status)}{worker.phone ? ` · ${worker.phone}` : ""}</p>
+        <div className="profilehead">
+          {photoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={photoUrl} alt="" />
+          ) : (
+            <i>{worker.display_name.slice(0, 1).toUpperCase()}</i>
+          )}
+          <div>
+            <h2>{worker.display_name}</h2>
+            <p>{worker.email} · {worker.employee_number} · {labelStatus(worker.status)}{worker.phone ? ` · ${worker.phone}` : ""}</p>
+          </div>
         </div>
         <Link className="secondary" href="/agency/people">All workers</Link>
       </div>
       <div className="card">
         <h3>Contact</h3>
         <p>{addressLine(worker.address) || "No address on file."}</p>
+        <p>{"date_of_birth" in worker && typeof worker.date_of_birth === "string" ? `Date of birth ${formatDate(worker.date_of_birth)}` : "No date of birth on file."}</p>
+        <p>{(worker.preferred_locations ?? []).length > 0 ? `Works in ${(worker.preferred_locations ?? []).join(", ")}` : "No preferred areas on file."}{worker.max_travel_miles != null ? ` · up to ${worker.max_travel_miles} miles` : ""}</p>
         <p>{emergencyLine(worker.emergency_contact) || "No emergency contact on file."}</p>
         <h3>Roles and pay</h3>
         {(worker.worker_roles ?? []).map((role, index) => <p key={index}>{one(role.job_roles)?.name} · £{Number(role.pay_rate).toFixed(2)} per hour</p>)}
@@ -57,6 +75,7 @@ export default async function WorkerPage({ params, searchParams }: { params: Pro
           </form>
         )}
       </div>
+      <QualificationList documents={documents ?? []} today={today} />
       <div className="card">
         <h3>Compliance</h3>
         {(documents ?? []).length === 0 && <p>No documents on file.</p>}
@@ -65,7 +84,7 @@ export default async function WorkerPage({ params, searchParams }: { params: Pro
           return (
             <div className="doc" key={document.id}>
               <div className="grow">
-                <b>{document.document_type === "food_hygiene_l2" ? "Food hygiene Level 2" : "Right to work"}</b>
+                <b>{documentLabel(document.document_type)}</b>
                 <span>
                   {labelStatus(document.status)}
                   {document.checked_on ? ` · checked ${formatDate(document.checked_on)}` : ""}
@@ -101,8 +120,9 @@ function addressLine(value: unknown) {
 function emergencyLine(value: unknown) {
   if (!value || typeof value !== "object") return "";
   const contact = value as Record<string, unknown>;
-  const name = typeof contact.name === "string" ? contact.name : "";
-  const phone = typeof contact.phone === "string" ? contact.phone : "";
+  const name = textField(contact, "name");
+  const phone = textField(contact, "phone");
+  const relationship = textField(contact, "relationship");
   if (!name && !phone) return "";
-  return `Emergency: ${[name, phone].filter(Boolean).join(" · ")}`;
+  return `Emergency: ${[name, relationship, phone].filter(Boolean).join(" · ")}`;
 }

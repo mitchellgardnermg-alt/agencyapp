@@ -1,5 +1,5 @@
 export type ComplianceDocument = {
-  type: "right_to_work" | "food_hygiene_l2" | "other";
+  type: "right_to_work" | "food_hygiene_l2" | "personal_licence" | "allergen_awareness" | "first_aid" | "other";
   status: "pending" | "verified" | "rejected" | "expired";
   expiresOn: string | null;
   checkedOn: string | null;

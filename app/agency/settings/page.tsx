@@ -10,7 +10,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const params = await searchParams;
   const session = await requireRole(STAFF_ROLES);
   const [{ data: agency }, { data: profile }, { data: roles }, { count: seats }] = await Promise.all([
-    must(session.supabase.from("agencies").select("name, display_name, email_from_name, brand_color, timezone, currency, vat_rate, address, vat_number, dropout_cutoff_hours, require_clock_photo, billing_status, billing_plan, trial_ends_at, billing_alert, current_period_end").eq("id", session.membership.agency_id).single()),
+    must(session.supabase.from("agencies").select("name, display_name, email_from_name, brand_color, timezone, currency, vat_rate, dropout_cutoff_hours, require_clock_photo, billing_status, billing_plan, trial_ends_at, billing_alert, current_period_end").eq("id", session.membership.agency_id).single()),
     must(session.supabase.from("profiles").select("full_name, email").eq("id", session.user.id).single()),
     must(session.supabase.from("job_roles").select("id, name, active, default_pay_rate, default_charge_rate").eq("agency_id", session.membership.agency_id).order("name")),
     must(session.supabase.from("agency_memberships").select("id", { count: "exact", head: true }).eq("agency_id", session.membership.agency_id).eq("status", "active").in("role", ["owner", "admin", "scheduler", "finance"])),
@@ -55,14 +55,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
       {canEdit && (
         <form action={updateBranding} className="card form">
-          <h3 className="wide2">Branding</h3>
-          <label>Display name<input name="displayName" required defaultValue={agency?.display_name || agency?.name || ""} /></label>
+          <h3 className="wide2">Appearance</h3>
+          <p className="wide2">The company name, contact details, address, VAT number and logo are on the <a href="/agency/profile">agency profile</a>.</p>
           <label>Email sender name<input name="emailFromName" required defaultValue={agency?.email_from_name || agency?.display_name || agency?.name || ""} /></label>
           <label>Brand colour<input name="brandColor" type="color" defaultValue={agency?.brand_color || "#2563eb"} /></label>
-          <label>Logo<input name="logo" type="file" accept="image/png,image/jpeg,image/webp" /></label>
-          <label className="wide2">Invoice address<textarea name="address" defaultValue={agency?.address || ""} placeholder="Printed on client invoices" /></label>
-          <label>VAT number<input name="vatNumber" defaultValue={agency?.vat_number || ""} placeholder="GB123456789" /></label>
-          <div className="modalfoot wide2"><button className="primary" type="submit">Save branding</button></div>
+          <div className="modalfoot wide2"><button className="primary" type="submit">Save appearance</button></div>
         </form>
       )}
 
