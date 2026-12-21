@@ -1,12 +1,13 @@
 import { createClientAccount, updateVenuePin } from "@/app/agency/actions";
 import { Flash } from "@/components/flash";
+import { textField } from "@/lib/domain/profile";
 import { ADMIN_ROLES, requireRole, SCHEDULER_ROLES, STAFF_ROLES } from "@/lib/session";
 import { must } from "@/lib/errors";
 
 export default async function ClientsPage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
   const params = await searchParams;
   const session = await requireRole(STAFF_ROLES);
-  const { data: clients } = await must(session.supabase.from("clients").select("id, company_name, main_contact_name, email, phone, status, venues(id, name, latitude, longitude)").eq("agency_id", session.membership.agency_id).order("company_name"));
+  const { data: clients } = await must(session.supabase.from("clients").select("id, company_name, main_contact_name, email, phone, status, address, billing_address, venues(id, name, latitude, longitude)").eq("agency_id", session.membership.agency_id).order("company_name"));
   const canAdd = (ADMIN_ROLES as readonly string[]).includes(session.membership.role);
   const canPin = (SCHEDULER_ROLES as readonly string[]).includes(session.membership.role);
 
@@ -36,6 +37,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
             <div className="grow">
               <b>{client.company_name}</b>
               <span>{[client.main_contact_name, client.phone, client.email].filter(Boolean).join(" · ")}</span>
+              <span>{[textField(client.address, "line1"), textField(client.address, "city"), textField(client.address, "postcode")].filter(Boolean).join(", ") || "No company address yet"}</span>
               {(client.venues ?? []).map((venue) => (
                 <form action={updateVenuePin} key={venue.id} className="approve-actions">
                   <span>{venue.name}{venue.latitude != null ? ` · pin ${venue.latitude}, ${venue.longitude}` : " · no clock-in pin"}</span>

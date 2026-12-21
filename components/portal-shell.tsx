@@ -18,6 +18,7 @@ const NAV: Record<Portal, { href: string; label: string; icon: typeof LayoutDash
     { href: "/agency/timesheets", label: "Timesheets", icon: FileCheck2 },
     { href: "/agency/compliance", label: "Compliance", icon: ShieldCheck },
     { href: "/agency/finance", label: "Finance", icon: WalletCards },
+    { href: "/agency/profile", label: "Profile", icon: UserRound },
     { href: "/agency/audit", label: "Audit", icon: ScrollText },
   ],
   employee: [
@@ -51,7 +52,7 @@ function scopedHref(href: string, linkRoot?: string): { href: string; exact: boo
 
 function agencyLinks(role: string | undefined) {
   if (role === "finance") {
-    return NAV.agency.filter((link) => ["/agency/dashboard", "/agency/timesheets", "/agency/finance"].includes(link.href));
+    return NAV.agency.filter((link) => ["/agency/dashboard", "/agency/timesheets", "/agency/finance", "/agency/profile"].includes(link.href));
   }
   if (role === "scheduler") return NAV.agency.filter((link) => link.href !== "/agency/finance" && link.href !== "/agency/audit");
   return NAV.agency;
@@ -71,6 +72,7 @@ export function PortalShell({
   creatorHref,
   viewBanner,
   unreadCount = 0,
+  personPhotoUrl,
   children,
 }: {
   portal: Portal;
@@ -86,6 +88,7 @@ export function PortalShell({
   creatorHref?: string;
   viewBanner?: { text: string; exitHref: string };
   unreadCount?: number;
+  personPhotoUrl?: string | null;
   children: React.ReactNode;
 }) {
   const path = usePathname();
@@ -125,7 +128,12 @@ export function PortalShell({
           {portal === "agency" && !linkRoot && <Link href="/agency/settings">Settings</Link>}
           <form action={signOut}><button type="submit">Sign out</button></form>
           <div className="user">
-            <i>{initials(personName)}</i>
+            {personPhotoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={personPhotoUrl} alt="" />
+            ) : (
+              <i>{initials(personName)}</i>
+            )}
             <div><b>{personName}</b><span>{roleLabel}</span></div>
           </div>
         </div>

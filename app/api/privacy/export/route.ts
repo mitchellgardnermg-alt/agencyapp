@@ -14,7 +14,7 @@ async function exportPayload(session: NonNullable<Awaited<ReturnType<typeof work
   const workerId = session.membership!.worker_id!;
   const [{ data: profile }, { data: worker }, { data: documents }, { data: timesheets }, { data: shifts }] = await Promise.all([
     must(session.supabase.from("profiles").select("full_name, email, phone").eq("id", session.user!.id).maybeSingle()),
-    must(session.supabase.from("workers").select("display_name, email, phone, employee_number, status, right_to_work_status, left_on").eq("id", workerId).maybeSingle()),
+    must(session.supabase.from("workers").select("display_name, email, phone, employee_number, status, right_to_work_status, left_on, address, emergency_contact, preferred_locations, max_travel_miles, date_of_birth").eq("id", workerId).maybeSingle()),
     must(session.supabase.from("worker_documents").select("document_type, status, expires_on, checked_on, created_at").eq("worker_id", workerId)),
     must(session.supabase.from("timesheets").select("status, payable_minutes, pay_rate, worked_minutes, break_minutes").eq("worker_id", workerId)),
     must(session.supabase.from("shift_offers").select("status, expires_at, offered_at").eq("worker_id", workerId)),

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { addDays, londonToday, zonedWallTimeToUtc } from "@/lib/dates";
 import { documentExpiryState } from "@/lib/domain/assignment";
+import { documentLabel } from "@/lib/domain/qualifications";
 import { formatDate, formatWhen, labelStatus } from "@/lib/format";
 import { one } from "@/lib/rows";
 import { loadMissedCheckIns } from "@/lib/agency/missed-checkins";
@@ -102,8 +103,3 @@ export default async function DashboardPage() {
   );
 }
 
-function documentLabel(type: string) {
-  if (type === "right_to_work") return "Right to work";
-  if (type === "food_hygiene_l2") return "Food hygiene Level 2";
-  return type;
-}

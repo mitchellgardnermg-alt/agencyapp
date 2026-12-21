@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { agencyProfileSchema, avatarExtension, firstFieldErrors, type ProfileActionState } from "@/lib/domain/profile";
 import { checkoutTrialEnd, priceIdForPlan } from "@/lib/domain/plans";
 import { integrationIdentifier, stripeClient } from "@/lib/billing/stripe";
 import { requireSeatCapacity } from "@/lib/billing/guard";
@@ -16,11 +17,8 @@ function fail(message: string, path = "/agency/settings"): never {
 }
 
 const brandingSchema = z.object({
-  displayName: z.string().trim().min(2).max(80),
   emailFromName: z.string().trim().min(2).max(80),
   brandColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/, "Choose a colour as a hex value such as #2563eb"),
-  address: z.string().trim().max(240).optional().default(""),
-  vatNumber: z.string().trim().max(40).optional().default(""),
 });
 
 const inviteSchema = z.object({
@@ -39,37 +37,57 @@ function billingClient() {
 export async function updateBranding(formData: FormData) {
   const session = await requireRole(ADMIN_ROLES);
   const parsed = brandingSchema.safeParse({
-    displayName: formData.get("displayName"),
     emailFromName: formData.get("emailFromName"),
     brandColor: formData.get("brandColor"),
-    address: formData.get("address") ?? "",
-    vatNumber: formData.get("vatNumber") ?? "",
   });
   if (!parsed.success) fail(parsed.error.issues[0]?.message ?? "Check the branding");
+  const { error } = await session.supabase.from("agencies").update({
+    email_from_name: parsed.data.emailFromName,
+    brand_color: parsed.data.brandColor.toLowerCase(),
+  }).eq("id", session.membership.agency_id);
+  if (error) fail(friendlyError(error));
+  revalidatePath("/agency", "layout");
+  redirect("/agency/settings?notice=Appearance saved");
+}
+
+export async function updateAgencyProfile(_state: ProfileActionState, formData: FormData): Promise<ProfileActionState> {
+  const session = await requireRole(ADMIN_ROLES);
+  const parsed = agencyProfileSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { formError: "Check the highlighted fields", fieldErrors: firstFieldErrors(parsed.error) };
   const file = formData.get("logo");
-  let logoPath: string | undefined;
+  const clearLogo = formData.get("clearLogo") === "yes";
+  let logoPath: string | null = null;
   if (file instanceof File && file.size > 0) {
-    if (file.size > 2 * 1024 * 1024) fail("Logo must be 2 MB or smaller");
-    const extension = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" }[file.type];
-    if (!extension) fail("Upload a PNG, JPEG or WebP logo");
+    const extension = avatarExtension(file.type, file.size);
+    if (!extension) return { formError: "Upload a PNG, JPEG or WebP logo, up to 2 MB" };
     logoPath = `${session.membership.agency_id}/logo.${extension}`;
     const { error: uploadError } = await session.supabase.storage.from("agency-logos").upload(logoPath, file, {
       contentType: file.type,
       upsert: true,
     });
-    if (uploadError) fail(friendlyError(uploadError));
+    if (uploadError) return { formError: friendlyError(uploadError) };
   }
-  const { error } = await session.supabase.from("agencies").update({
-    display_name: parsed.data.displayName,
-    email_from_name: parsed.data.emailFromName,
-    brand_color: parsed.data.brandColor.toLowerCase(),
-    address: parsed.data.address || null,
-    vat_number: parsed.data.vatNumber || null,
-    ...(logoPath ? { logo_path: logoPath } : {}),
-  }).eq("id", session.membership.agency_id);
-  if (error) fail(friendlyError(error));
+  if (logoPath || clearLogo) {
+    const stale = ["png", "jpg", "webp"]
+      .map((extension) => `${session.membership.agency_id}/logo.${extension}`)
+      .filter((path) => path !== logoPath);
+    await session.supabase.storage.from("agency-logos").remove(stale);
+  }
+  const { error } = await session.supabase.rpc("update_own_agency_profile", {
+    p_name: parsed.data.legalName,
+    p_display_name: parsed.data.displayName,
+    p_phone: parsed.data.phone || null,
+    p_email: parsed.data.email || null,
+    p_address: parsed.data.address || null,
+    p_vat_number: parsed.data.vatNumber || null,
+    p_logo_path: logoPath,
+    p_clear_logo: clearLogo && !logoPath,
+  });
+  if (error) return { formError: friendlyError(error) };
   revalidatePath("/agency", "layout");
-  redirect("/agency/settings?notice=Branding saved");
+  revalidatePath("/agency/profile");
+  revalidatePath("/agency/settings");
+  redirect("/agency/profile?notice=Profile saved");
 }
 
 export async function inviteStaff(formData: FormData) {
