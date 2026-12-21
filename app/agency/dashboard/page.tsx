@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { addDays, londonToday, zonedWallTimeToUtc } from "@/lib/dates";
+import { addDays, zonedToday, zonedWallTimeToUtc } from "@/lib/dates";
 import { documentExpiryState } from "@/lib/domain/assignment";
+import { isStillToFill } from "@/lib/domain/open-cover";
 import { formatDate, formatWhen, labelStatus } from "@/lib/format";
 import { one } from "@/lib/rows";
 import { loadMissedCheckIns } from "@/lib/agency/missed-checkins";
@@ -10,25 +11,36 @@ import { must } from "@/lib/errors";
 
 export default async function DashboardPage() {
   const session = await requireRole(STAFF_ROLES);
-  const today = londonToday();
-  const start = zonedWallTimeToUtc(today, "00:00").toISOString();
-  const end = zonedWallTimeToUtc(addDays(today, 1), "00:00").toISOString();
   const agencyId = session.membership.agency_id;
+  const now = new Date();
+  const { data: agency } = await must(session.supabase.from("agencies").select("timezone").eq("id", agencyId).single());
+  const timeZone = agency?.timezone || "Europe/London";
+  const today = zonedToday(timeZone, now);
+  const start = zonedWallTimeToUtc(today, "00:00", timeZone).toISOString();
+  const end = zonedWallTimeToUtc(addDays(today, 1), "00:00", timeZone).toISOString();
   const [todayBookings, openPositions, clockedIn, waiting, expiring, upcoming, missed] = await Promise.all([
     must(session.supabase.from("bookings").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).gte("starts_at", start).lt("starts_at", end).neq("status", "cancelled")),
-    must(session.supabase.from("shift_positions").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).in("status", ["open", "offered"])),
+    must(session.supabase.from("shift_positions").select("status, bookings(ends_at, status)").eq("agency_id", agencyId).in("status", ["open", "offered"])),
     must(session.supabase.from("attendance_records").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).eq("status", "clocked_in")),
     must(session.supabase.from("timesheets").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).in("status", ["worker_submitted", "client_approved", "client_disputed"])),
     must(session.supabase.from("worker_documents").select("id, document_type, expires_on, workers(display_name)").eq("agency_id", agencyId).eq("status", "verified").not("expires_on", "is", null).lte("expires_on", addDays(today, 30)).order("expires_on")),
-    must(session.supabase.from("bookings").select("id, starts_at, ends_at, status, workers_required, clients(company_name), venues(name), job_roles(name), shift_positions(status)").eq("agency_id", agencyId).gte("starts_at", new Date().toISOString()).neq("status", "cancelled").order("starts_at").limit(6)),
-    loadMissedCheckIns(session.supabase, agencyId),
+    must(session.supabase.from("bookings").select("id, starts_at, ends_at, status, workers_required, clients(company_name), venues(name), job_roles(name), shift_positions(status)").eq("agency_id", agencyId).gte("ends_at", now.toISOString()).neq("status", "cancelled").order("starts_at").limit(6)),
+    loadMissedCheckIns(session.supabase, agencyId, now),
   ]);
 
   const noticeError = await dispatchOperationalNotices(session.supabase, agencyId).catch(() => "Notices could not be sent");
+  const stillToFill = (openPositions.data ?? []).filter((row) => {
+    const booking = one(row.bookings);
+    return isStillToFill({
+      positionStatus: row.status,
+      bookingStatus: booking?.status,
+      endsAt: booking?.ends_at,
+    }, now);
+  }).length;
 
   const metrics = [
-    { label: "Shifts today", value: String(todayBookings.count ?? 0), note: "Starting in London today" },
-    { label: "Open positions", value: String(openPositions.count ?? 0), note: "Still to fill" },
+    { label: "Shifts today", value: String(todayBookings.count ?? 0), note: `Starting in ${timeZone} today` },
+    { label: "Open positions", value: String(stillToFill), note: "Still to fill on shifts that have not ended" },
     { label: "On shift now", value: String(clockedIn.count ?? 0), note: "Clocked in" },
     { label: "Hours to review", value: String(waiting.count ?? 0), note: "Submitted, disputed or ready to lock" },
   ];
@@ -51,12 +63,12 @@ export default async function DashboardPage() {
       </div>
       {missed.length > 0 && (
         <div className="card missed">
-          <div className="cardhead"><div><h3>Missed check-in</h3><p>Assigned workers who have not clocked in 15 minutes after the start</p></div></div>
+          <div className="cardhead"><div><h3>Missed check-in</h3><p>Assigned workers who have not clocked in 15 minutes after the start, until the shift ends</p></div></div>
           {missed.map((row) => (
             <div className="alert" key={row.positionId}>
               <div className="grow">
                 <b><Link href={`/agency/bookings/${row.bookingId}#position-${row.positionId}`}>{row.workerName}</Link></b>
-                <span>{row.clientName} · {row.venueName} · {formatWhen(row.startsAt)}</span>
+                <span>{row.clientName} · {row.venueName} · {formatWhen(row.startsAt, timeZone)}</span>
               </div>
               <span className="pill red">Not clocked in</span>
             </div>
@@ -65,7 +77,7 @@ export default async function DashboardPage() {
       )}
       <div className="twocol">
         <div className="card">
-          <div className="cardhead"><div><h3>Upcoming bookings</h3><p>Next shifts that are not cancelled</p></div><Link href="/agency/bookings">View all</Link></div>
+          <div className="cardhead"><div><h3>Upcoming bookings</h3><p>Shifts that have not finished and are not cancelled</p></div><Link href="/agency/bookings">View all</Link></div>
           {(upcoming.data ?? []).length === 0 && <p>No upcoming bookings.</p>}
           {(upcoming.data ?? []).map((booking) => {
             const positions = booking.shift_positions ?? [];
@@ -74,7 +86,7 @@ export default async function DashboardPage() {
               <div className="shift" key={booking.id}>
                 <div className="grow">
                   <b><Link href={`/agency/bookings/${booking.id}`}>{one(booking.clients)?.company_name} · {one(booking.venues)?.name}</Link></b>
-                  <span>{one(booking.job_roles)?.name} · {formatWhen(booking.starts_at)}</span>
+                  <span>{one(booking.job_roles)?.name} · {formatWhen(booking.starts_at, timeZone)}</span>
                 </div>
                 <div className="cover"><b>{filled}/{booking.workers_required}</b><small>filled</small></div>
                 <span className="pill">{labelStatus(booking.status)}</span>

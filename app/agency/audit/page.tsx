@@ -1,5 +1,5 @@
 import { Flash } from "@/components/flash";
-import { auditActionFilter } from "@/lib/audit-filter";
+import { auditActionQuery } from "@/lib/audit-filter";
 import { addDays, zonedWallTimeToUtc } from "@/lib/dates";
 import { formatWhen, labelStatus } from "@/lib/format";
 import { one } from "@/lib/rows";
@@ -13,7 +13,8 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   const session = await requireRole(ADMIN_ROLES);
   const { data: agency } = await must(session.supabase.from("agencies").select("timezone").eq("id", session.membership.agency_id).single());
   const timeZone = agency?.timezone || "Europe/London";
-  const action = auditActionFilter(params.action);
+  const typedAction = (params.action ?? "").trim().slice(0, 40);
+  const action = auditActionQuery(params.action);
   const entity = (params.entity ?? "").trim().slice(0, 40);
   const from = params.from && DAY.test(params.from) ? params.from : "";
   const to = params.to && DAY.test(params.to) ? params.to : "";
@@ -35,11 +36,11 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
       <div className="intro">
         <div>
           <h2>Audit log</h2>
-          <p>The latest 100 changes for this agency. Times use {timeZone}.</p>
+          <p>The latest 100 changes for this agency. Times use {timeZone}. Search an action by its stored name or the label on the row, such as clock_in or clock in.</p>
         </div>
       </div>
       <form className="card form" method="get">
-        <label>Action<input name="action" defaultValue={action} placeholder="cancelled" /></label>
+        <label>Action<input name="action" defaultValue={typedAction} placeholder="clock in" /></label>
         <label>Record<input name="entity" defaultValue={entity} placeholder="booking" /></label>
         <label>From<input name="from" type="date" defaultValue={from} /></label>
         <label>To<input name="to" type="date" defaultValue={to} /></label>
@@ -51,7 +52,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
           <div className="clientrow" key={row.id}>
             <div className="grow">
               <b>{labelStatus(row.action)} · {row.entity_type} {row.entity_id ?? ""}</b>
-              <span>{formatWhen(row.created_at, timeZone)} · {one(row.profiles)?.full_name ?? "System"}</span>
+              <span>{formatWhen(row.created_at, timeZone)} · {one(row.profiles)?.full_name ?? "System"} · {row.action}</span>
             </div>
           </div>
         ))}

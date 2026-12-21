@@ -11,11 +11,13 @@ export function BookingForm({
   clients,
   venues,
   roles,
+  error,
 }: {
   action: (formData: FormData) => void;
   clients: Client[];
   venues: Venue[];
   roles: Role[];
+  error?: string;
 }) {
   const [clientId, setClientId] = useState(clients[0]?.id ?? 0);
   const [venueId, setVenueId] = useState(venues.find((venue) => venue.client_id === clients[0]?.id)?.id ?? 0);
@@ -31,11 +33,18 @@ export function BookingForm({
   }
 
   if (!clients.length || !roles.length) {
-    return <div className="card"><h3>Add a client and a role first</h3><p>Bookings need a venue and a job role from this agency.</p></div>;
+    return (
+      <div className="card">
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <h3>Add a client and a role first</h3>
+        <p>Bookings need a venue and a job role from this agency.</p>
+      </div>
+    );
   }
 
   return (
     <form action={action} className="card form">
+      {error && <p className="form-error wide2" role="alert">{error}</p>}
       <label>Client
         <select name="clientId" value={clientId} onChange={(event) => {
           const next = Number(event.target.value);

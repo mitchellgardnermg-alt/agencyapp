@@ -12,7 +12,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   const session = await requireRole(STAFF_ROLES);
   const agencyId = session.membership.agency_id;
   const canCreate = (SCHEDULER_ROLES as readonly string[]).includes(session.membership.role);
-  const [bookings, clients, venues, roles, requests] = await Promise.all([
+  const [bookings, clients, venues, roles, requests, agency] = await Promise.all([
     must(session.supabase.from("bookings").select("id, starts_at, ends_at, status, workers_required, pay_rate, charge_rate, clients(company_name), venues(name), job_roles(name), shift_positions(status)").eq("agency_id", agencyId).order("starts_at", { ascending: false }).limit(50)),
     must(session.supabase.from("clients").select("id, company_name").eq("agency_id", agencyId).eq("status", "active").order("company_name")),
     must(session.supabase.from("venues").select("id, client_id, name").eq("agency_id", agencyId).order("name")),
@@ -20,11 +20,13 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
     canCreate
       ? must(session.supabase.from("booking_requests").select("id, starts_at, ends_at, workers_required, notes, clients(company_name), venues(name), job_roles(name, default_pay_rate, default_charge_rate)").eq("agency_id", agencyId).eq("status", "pending").order("starts_at"))
       : Promise.resolve({ data: [] as never[] }),
+    must(session.supabase.from("agencies").select("timezone").eq("id", agencyId).single()),
   ]);
+  const timeZone = agency.data?.timezone || "Europe/London";
   return (
     <>
-      <Flash error={params.error} notice={params.notice} />
-      <div className="intro"><div><h2>Bookings</h2><p>Each booking opens one position per worker. Pay on the booking is the default; an assigned worker keeps their own role rate.</p></div></div>
+      <Flash error={canCreate ? undefined : params.error} notice={params.notice} />
+      <div className="intro"><div><h2>Bookings</h2><p>Each booking opens one position per worker. Pay on the booking is the default; an assigned worker keeps their own role rate. Times use {timeZone}.</p></div></div>
       {canCreate && (requests.data ?? []).length > 0 && (
         <div className="card">
           <h3>Client requests</h3>
@@ -32,7 +34,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
             <div className="clientrow" key={request.id}>
               <div className="grow">
                 <b>{one(request.clients)?.company_name} · {one(request.venues)?.name}</b>
-                <span>{one(request.job_roles)?.name} · {formatWhen(request.starts_at)} · {request.workers_required} workers{request.notes ? ` · ${request.notes}` : ""}</span>
+                <span>{one(request.job_roles)?.name} · {formatWhen(request.starts_at, timeZone)} · {request.workers_required} workers{request.notes ? ` · ${request.notes}` : ""}</span>
               </div>
               <form action={approveRequest} className="form">
                 <input type="hidden" name="requestId" value={request.id} />
@@ -49,8 +51,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
           ))}
         </div>
       )}
-      {canCreate && params.error && <p className="form-error" role="alert">{params.error}</p>}
-      {canCreate && <BookingForm action={createBooking} clients={clients.data ?? []} venues={venues.data ?? []} roles={roles.data ?? []} />}
+      {canCreate && <BookingForm action={createBooking} clients={clients.data ?? []} venues={venues.data ?? []} roles={roles.data ?? []} error={params.error} />}
       <div className="card table desktop-bookings">
         <table>
           <thead><tr><th>When</th><th>Client</th><th>Role</th><th>Cover</th><th>Charge</th><th>Status</th></tr></thead>
@@ -60,7 +61,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
               const filled = (booking.shift_positions ?? []).filter((position) => position.status === "assigned" || position.status === "completed").length;
               return (
                 <tr key={booking.id}>
-                  <td><Link href={`/agency/bookings/${booking.id}`}><b>{formatWhen(booking.starts_at)}</b></Link><span>{formatWhen(booking.ends_at)}</span></td>
+                  <td><Link href={`/agency/bookings/${booking.id}`}><b>{formatWhen(booking.starts_at, timeZone)}</b></Link><span>{formatWhen(booking.ends_at, timeZone)}</span></td>
                   <td><b>{one(booking.clients)?.company_name}</b><span>{one(booking.venues)?.name}</span></td>
                   <td><b>{one(booking.job_roles)?.name}</b></td>
                   <td><b>{filled}/{booking.workers_required}</b></td>
@@ -79,7 +80,7 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
           return (
             <Link className="card bookingcard" href={`/agency/bookings/${booking.id}`} key={booking.id}>
               <b>{one(booking.clients)?.company_name} · {one(booking.job_roles)?.name}</b>
-              <span>{one(booking.venues)?.name} · {formatWhen(booking.starts_at)}</span>
+              <span>{one(booking.venues)?.name} · {formatWhen(booking.starts_at, timeZone)}</span>
               <span>{filled}/{booking.workers_required} filled · {formatPounds(Number(booking.charge_rate))}/hr</span>
               <span className="pill">{labelStatus(booking.status)}</span>
             </Link>

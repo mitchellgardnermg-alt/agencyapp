@@ -1,4 +1,5 @@
 import { markNotificationsRead } from "@/app/notifications/actions";
+import { Flash } from "@/components/flash";
 import { formatWhen } from "@/lib/format";
 
 export type NotificationRow = {
@@ -10,11 +11,24 @@ export type NotificationRow = {
   created_at: string;
 };
 
-export function NotificationList({ rows, timeZone, next }: { rows: NotificationRow[]; timeZone: string; next: string }) {
+export function NotificationList({
+  rows,
+  timeZone,
+  next,
+  error,
+  notice,
+}: {
+  rows: NotificationRow[];
+  timeZone: string;
+  next: string;
+  error?: string;
+  notice?: string;
+}) {
   const unread = rows.some((row) => !row.read_at);
   return (
     <>
-      <div className="intro">
+      <Flash error={error} notice={notice} />
+      <div className="intro notifhead">
         <div>
           <h2>Notifications</h2>
           <p>Offers, cancellations, drop-outs, approvals and invoices appear here. Nothing is emailed or texted from this list.</p>
@@ -27,9 +41,9 @@ export function NotificationList({ rows, timeZone, next }: { rows: NotificationR
         )}
       </div>
       <div className="card">
-        {rows.length === 0 && <p>No notifications yet.</p>}
+        {rows.length === 0 && <p>No notifications yet. Offers, applications and missed check-ins will land here.</p>}
         {rows.map((row) => (
-          <div className="clientrow" key={row.id}>
+          <div className={`clientrow${row.read_at ? "" : " unread"}`} key={row.id}>
             <div className="grow">
               <b>{row.title}</b>
               <span>{row.body}</span>

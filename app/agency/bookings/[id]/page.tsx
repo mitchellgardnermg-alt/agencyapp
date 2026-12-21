@@ -56,6 +56,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
       {missed.filter((row) => row.bookingId === booking.id).length > 0 && (
         <div className="card missed">
           <h3>Missed check-in</h3>
+          <p>Shown from 15 minutes after the start until this shift ends.</p>
           {missed.filter((row) => row.bookingId === booking.id).map((row) => (
             <p key={row.positionId}>{row.workerName} has not clocked in. The shift started at {formatWhen(row.startsAt, timeZone)}.</p>
           ))}

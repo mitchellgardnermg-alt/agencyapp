@@ -21,7 +21,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
           const upcoming = canDropShift(shift, now);
           return (
             <div className="clientrow" key={shift.positionId}>
-              <div className="grow"><b>{shift.client} · {shift.roleName}</b><span>{shift.venue} · {formatWhen(shift.startsAt)}</span></div>
+              <div className="grow"><b>{shift.client} · {shift.roleName}</b><span>{shift.venue} · {formatWhen(shift.startsAt)} – {formatWhen(shift.endsAt)}</span></div>
               <span className="pill">{labelStatus(shift.attendanceStatus)}</span>
               {upcoming && (
                 <form action={dropShift} className="form">

@@ -51,6 +51,7 @@ Apply these in filename order, on the project behind `NEXT_PUBLIC_SUPABASE_URL`:
 20. `202612171200_register_payroll_photo.sql`
 21. `202612171300_offer_expiry_worker_cap.sql`
 22. `202612211000_applications_profiles_checkin.sql`
+23. `202612212310_alerts_and_notifications.sql` — apply before or after deploying this app. Either order is safe. The current app still marks its own notifications read, and the replacement missed check-in function keeps the same signature. Apply the migration to stop stale alerts and to stop staff rewriting another person's notifications; deploy the app so the dashboard card uses the same end bound.
 
 ### Environment
 
