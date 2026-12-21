@@ -1,4 +1,5 @@
 import { Flash } from "@/components/flash";
+import { auditActionFilter } from "@/lib/audit-filter";
 import { addDays, zonedWallTimeToUtc } from "@/lib/dates";
 import { formatWhen, labelStatus } from "@/lib/format";
 import { one } from "@/lib/rows";
@@ -12,7 +13,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
   const session = await requireRole(ADMIN_ROLES);
   const { data: agency } = await must(session.supabase.from("agencies").select("timezone").eq("id", session.membership.agency_id).single());
   const timeZone = agency?.timezone || "Europe/London";
-  const action = (params.action ?? "").trim().slice(0, 40);
+  const action = auditActionFilter(params.action);
   const entity = (params.entity ?? "").trim().slice(0, 40);
   const from = params.from && DAY.test(params.from) ? params.from : "";
   const to = params.to && DAY.test(params.to) ? params.to : "";
@@ -22,7 +23,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Promis
     .eq("agency_id", session.membership.agency_id)
     .order("created_at", { ascending: false })
     .limit(100);
-  if (action) query = query.eq("action", action);
+  if (action) query = query.ilike("action", action);
   if (entity) query = query.eq("entity_type", entity);
   if (from) query = query.gte("created_at", zonedWallTimeToUtc(from, "00:00", timeZone).toISOString());
   if (to) query = query.lt("created_at", zonedWallTimeToUtc(addDays(to, 1), "00:00", timeZone).toISOString());

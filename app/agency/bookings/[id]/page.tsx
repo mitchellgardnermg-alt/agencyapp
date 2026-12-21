@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { assignWorker, cancelBooking, copyBooking, offerSelected, offerWorker, repeatBooking, updateBooking } from "@/app/agency/actions";
+import { acceptApplication, assignWorker, cancelBooking, copyBooking, declineApplication, offerSelected, offerWorker, repeatBooking, updateBooking } from "@/app/agency/actions";
+import { loadMissedCheckIns } from "@/lib/agency/missed-checkins";
 import { Flash } from "@/components/flash";
 import { wallDateTime } from "@/lib/dates";
 import { formatPounds, formatWhen, labelStatus } from "@/lib/format";
@@ -18,7 +19,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
   if (!booking) notFound();
   const canAssign = (SCHEDULER_ROLES as readonly string[]).includes(session.membership.role) && ["unfilled", "partially_filled"].includes(booking.status);
   const canChange = (SCHEDULER_ROLES as readonly string[]).includes(session.membership.role) && !["cancelled", "completed", "in_progress"].includes(booking.status);
-  const [{ data: candidates, error }, { data: agency }, { data: venues }, { data: roles }] = await Promise.all([
+  const [{ data: candidates, error }, { data: agency }, { data: venues }, { data: roles }, { data: applications }, missed] = await Promise.all([
     canAssign
       ? session.supabase.rpc("get_assignment_candidates", { p_booking_id: bookingId })
       : Promise.resolve({ data: [], error: null }),
@@ -29,6 +30,8 @@ export default async function BookingDetailPage({ params, searchParams }: { para
     canChange
       ? must(session.supabase.from("job_roles").select("id, name").eq("agency_id", session.membership.agency_id).eq("active", true).order("name"))
       : Promise.resolve({ data: [] }),
+    must(session.supabase.from("shift_applications").select("id, status, created_at, workers!shift_applications_worker_id_fkey(display_name)").eq("booking_id", bookingId).eq("agency_id", session.membership.agency_id).order("created_at")),
+    loadMissedCheckIns(session.supabase, session.membership.agency_id),
   ]);
   const timeZone = agency?.timezone || "Europe/London";
   const wall = wallDateTime(booking.starts_at, timeZone);
@@ -50,15 +53,54 @@ export default async function BookingDetailPage({ params, searchParams }: { para
         <div className="metric"><span>Charge</span><b>{formatPounds(Number(booking.charge_rate))}</b><small>Per hour billed to the client</small></div>
       </div>
       {booking.cancellation_reason && <p className="form-error">Cancelled: {booking.cancellation_reason}</p>}
+      {missed.filter((row) => row.bookingId === booking.id).length > 0 && (
+        <div className="card missed">
+          <h3>Missed check-in</h3>
+          {missed.filter((row) => row.bookingId === booking.id).map((row) => (
+            <p key={row.positionId}>{row.workerName} has not clocked in. The shift started at {formatWhen(row.startsAt, timeZone)}.</p>
+          ))}
+        </div>
+      )}
       <div className="card">
         <h3>Positions</h3>
-        {(booking.shift_positions ?? []).sort((a, b) => a.position_number - b.position_number).map((position) => (
-          <div className="clientrow" key={position.id}>
-            <div className="grow"><b>Position {position.position_number}</b><span>{one(position.workers)?.display_name ?? "Unfilled"}{position.pay_rate ? ` · ${formatPounds(Number(position.pay_rate))}/hr` : ""}</span></div>
-            <span className="pill">{labelStatus(position.status)}</span>
+        {(booking.shift_positions ?? []).sort((a, b) => a.position_number - b.position_number).map((position) => {
+          const late = missed.some((row) => row.positionId === position.id);
+          return (
+            <div className="clientrow" id={`position-${position.id}`} key={position.id}>
+              <div className="grow"><b>Position {position.position_number}</b><span>{one(position.workers)?.display_name ?? "Unfilled"}{position.pay_rate ? ` · ${formatPounds(Number(position.pay_rate))}/hr` : ""}</span></div>
+              <span className={`pill ${late ? "red" : ""}`}>{late ? "Not clocked in" : labelStatus(position.status)}</span>
+            </div>
+          );
+        })}
+        {booking.uniform_requirements && <p>{booking.uniform_requirements}</p>}
+      </div>
+      <div className="card">
+        <h3>Applications</h3>
+        <p>Workers can apply for an open place. Accepting assigns them if they are still eligible and a place remains.</p>
+        {(applications ?? []).length === 0 && <p>No applications yet.</p>}
+        {(applications ?? []).map((application) => (
+          <div className="clientrow" key={application.id}>
+            <div className="grow">
+              <b>{one(application.workers)?.display_name ?? "Worker"}</b>
+              <span>{formatWhen(application.created_at, timeZone)}</span>
+            </div>
+            <span className="pill">{labelStatus(application.status)}</span>
+            {application.status === "pending" && (SCHEDULER_ROLES as readonly string[]).includes(session.membership.role) && ["unfilled", "partially_filled"].includes(booking.status) && (
+              <div className="approve-actions">
+                <form action={acceptApplication}>
+                  <input type="hidden" name="bookingId" value={booking.id} />
+                  <input type="hidden" name="applicationId" value={application.id} />
+                  <button className="primary" type="submit">Accept</button>
+                </form>
+                <form action={declineApplication}>
+                  <input type="hidden" name="bookingId" value={booking.id} />
+                  <input type="hidden" name="applicationId" value={application.id} />
+                  <button className="secondary" type="submit">Decline</button>
+                </form>
+              </div>
+            )}
           </div>
         ))}
-        {booking.uniform_requirements && <p>{booking.uniform_requirements}</p>}
       </div>
       {canChange && (
         <form action={updateBooking} className="card form">

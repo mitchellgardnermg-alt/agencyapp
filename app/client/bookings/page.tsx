@@ -1,5 +1,7 @@
 import { requestBooking } from "@/app/client/actions";
+import { AssignedWorkers } from "@/components/assigned-workers";
 import { Flash } from "@/components/flash";
+import { withWorkerPhotos } from "@/lib/client-booking-photos";
 import { friendlyError, must } from "@/lib/errors";
 import { formatPounds, formatWhen, labelStatus } from "@/lib/format";
 import { one } from "@/lib/rows";
@@ -18,6 +20,10 @@ export default async function ClientBookingsPage({ searchParams }: { searchParam
   ]);
   const bookings = z.array(clientBookingSchema).safeParse(data ?? []);
   const rows = bookings.success ? bookings.data : [];
+  const withPhotos = await Promise.all(rows.map(async (booking) => ({
+    ...booking,
+    workers: await withWorkerPhotos(session.supabase, booking.workers),
+  })));
   return (
     <>
       <Flash error={params.error} notice={params.notice} />
@@ -62,12 +68,13 @@ export default async function ClientBookingsPage({ searchParams }: { searchParam
         </div>
       )}
       <div className="card">
-        {rows.length === 0 && <p>No bookings yet.</p>}
-        {rows.map((booking) => (
+        {withPhotos.length === 0 && <p>No bookings yet.</p>}
+        {withPhotos.map((booking) => (
           <div className="clientrow" key={booking.id}>
             <div className="grow">
               <b>{booking.role} · {booking.venue}</b>
-              <span>{formatWhen(booking.startsAt)} – {formatWhen(booking.endsAt)} · {booking.workers.join(", ") || "Nobody assigned yet"}</span>
+              <span>{formatWhen(booking.startsAt)} – {formatWhen(booking.endsAt)}</span>
+              <AssignedWorkers workers={booking.workers} />
             </div>
             <strong>{formatPounds(booking.chargeRate)}/hr</strong>
             <span className="pill">{labelStatus(booking.status)}</span>

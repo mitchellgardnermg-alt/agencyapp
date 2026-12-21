@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { homeForRole } from "@/lib/paths";
+import { isPublicInstallPath } from "@/lib/public-paths";
 
 const OPEN_PATHS = new Set(["/", "/privacy", "/terms", "/dpa", "/auth/login", "/auth/sign-up", "/auth/forgot-password", "/auth/callback", "/auth/reset-password"]);
 const PUBLIC_PAGES = new Set(["/", "/privacy", "/terms", "/dpa"]);
@@ -24,7 +25,7 @@ export async function updateSession(request: NextRequest) {
   );
   const { data: { user } } = await supabase.auth.getUser();
   const path = request.nextUrl.pathname;
-  const isOpen = OPEN_PATHS.has(path) || path.startsWith("/auth/");
+  const isOpen = OPEN_PATHS.has(path) || path.startsWith("/auth/") || isPublicInstallPath(path);
 
   if (!user && path.startsWith("/api")) {
     if (MACHINE_API.some((prefix) => path.startsWith(prefix))) return response;
@@ -54,7 +55,7 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url);
   }
   const creatorPath = path === "/creator" || path.startsWith("/creator/");
-  if (!membership && path !== "/onboarding" && !creatorPath && !PUBLIC_PAGES.has(path) && !path.startsWith("/auth/") && !path.startsWith("/api")) {
+  if (!membership && path !== "/onboarding" && !creatorPath && !PUBLIC_PAGES.has(path) && !isPublicInstallPath(path) && !path.startsWith("/auth/") && !path.startsWith("/api")) {
     const url = request.nextUrl.clone();
     url.pathname = "/onboarding";
     return NextResponse.redirect(url);

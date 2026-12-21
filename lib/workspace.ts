@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { clientAssignedWorkerSchema } from "@/lib/client-workers";
 import { friendlyError } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/server";
 
@@ -48,7 +49,7 @@ export const clientBookingSchema = z.object({
   filled: z.coerce.number(),
   status: z.string(),
   chargeRate: z.coerce.number(),
-  workers: z.array(z.string()).default([]),
+  workers: z.array(z.union([z.string(), clientAssignedWorkerSchema])).default([]),
 });
 
 export async function loadWorkspace(supabase: Supabase) {

@@ -695,6 +695,100 @@ async function main() {
   const spare = (await client.query(`select email, status from public.workers where id = $1`, [spareWorkerId])).rows[0];
   if (spare.email !== null || spare.status !== "inactive") throw new Error("Admin could not anonymise a worker in their agency");
 
+  await client.query("reset role");
+  await become(workerUserId);
+  const unavailable = await client.query(
+    `insert into public.availability (agency_id, worker_id, starts_at, ends_at, kind)
+     values ($1, $2, now() + interval '20 days', now() + interval '20 days 4 hours', 'unavailable')
+     returning kind`,
+    [agencyId, workerId],
+  );
+  await client.query("reset role");
+  if (unavailable.rows[0].kind !== "unavailable") throw new Error(`Unavailable window stored as ${unavailable.rows[0].kind}`);
+
+  await become(workerUserId);
+  await client.query(
+    `select public.update_own_worker_profile('Sam Worker', '07111111111', '1 High Street', 'London', 'SW1A 1AA', 'Alex Worker', '07222222222')`,
+  );
+  await client.query("reset role");
+  const savedProfile = (await client.query(`select display_name, phone, address, emergency_contact from public.workers where id = $1`, [workerId])).rows[0];
+  if (savedProfile.phone !== "07111111111" || savedProfile.address.postcode !== "SW1A 1AA") {
+    throw new Error("Worker profile edit was not saved");
+  }
+  const profileAudit = await client.query(
+    `select action from public.audit_logs where entity_type = 'worker' and entity_id = $1 and action = 'profile_updated'`,
+    [String(workerId)],
+  );
+  if (profileAudit.rowCount !== 1) throw new Error("Worker profile edit was not audited");
+
+  await become(clientUserId);
+  await client.query(`select public.update_own_client_profile('River Desk', '02079460000', 'desk@river.example')`);
+  const leakedApplications = await client.query(`select id from public.shift_applications`);
+  await client.query("reset role");
+  if (leakedApplications.rowCount !== 0) throw new Error("Client could read shift applications");
+  const savedClient = (await client.query(`select main_contact_name, phone, email from public.clients where id = $1`, [clientId])).rows[0];
+  if (savedClient.main_contact_name !== "River Desk" || savedClient.phone !== "02079460000") {
+    throw new Error("Client profile edit was not saved");
+  }
+  const clientAudit = await client.query(
+    `select action from public.audit_logs where entity_type = 'client' and entity_id = $1 and action = 'profile_updated'`,
+    [String(clientId)],
+  );
+  if (clientAudit.rowCount !== 1) throw new Error("Client profile edit was not audited");
+
+  const openStarts = new Date(Date.now() + 6 * 86400000).toISOString();
+  const openEnds = new Date(Date.now() + 6 * 86400000 + 6 * 3600000).toISOString();
+  const openBookingId = (await client.query(
+    `insert into public.bookings (agency_id, client_id, venue_id, job_role_id, status, starts_at, ends_at, break_minutes, workers_required, pay_rate, charge_rate)
+     values ($1, $2, $3, $4, 'unfilled', $5, $6, 30, 1, 12.50, 18.50) returning id`,
+    [agencyId, clientId, venueId, roleId, openStarts, openEnds],
+  )).rows[0].id;
+  await client.query(
+    `insert into public.availability (agency_id, worker_id, starts_at, ends_at, kind)
+     values ($1, $2, $3::timestamptz - interval '1 hour', $4::timestamptz + interval '1 hour', 'available')`,
+    [agencyId, workerId, openStarts, openEnds],
+  );
+
+  await become(workerUserId);
+  const openShifts = (await client.query(`select public.list_open_shifts_for_worker() as shifts`)).rows[0].shifts;
+  if (!Array.isArray(openShifts) || !openShifts.some((row) => Number(row.bookingId) === Number(openBookingId))) {
+    throw new Error("Eligible worker could not see the open shift");
+  }
+  const applicationId = (await client.query(`select public.apply_to_booking($1) as id`, [openBookingId])).rows[0].id;
+  await client.query("reset role");
+
+  await asUser(clientUserId, async () => {
+    const seen = await client.query(`select id from public.shift_applications where id = $1`, [applicationId]);
+    if (seen.rowCount !== 0) throw new Error("Client saw a worker application");
+  });
+
+  await become(ownerId);
+  await client.query(`select public.accept_shift_application($1)`, [applicationId]);
+  await client.query("reset role");
+  const acceptedApplication = (await client.query(`select status, assigned_worker_id from public.shift_positions where booking_id = $1`, [openBookingId])).rows[0];
+  if (acceptedApplication.status !== "assigned" || Number(acceptedApplication.assigned_worker_id) !== Number(workerId)) {
+    throw new Error("Accepting an application did not assign the worker");
+  }
+
+  await client.query(
+    `update public.bookings set starts_at = now() - interval '20 minutes', ends_at = now() + interval '4 hours' where id = $1`,
+    [openBookingId],
+  );
+  await become(ownerId);
+  await client.query(`select public.sync_missed_checkin_alerts()`);
+  await client.query("reset role");
+  const missedNotes = await client.query(`select id from public.notifications where type = 'missed_checkin'`);
+  if (missedNotes.rowCount < 1) throw new Error("Missed check-in did not create an in-app notification");
+
+  await become(clientUserId);
+  const clientBookings = (await client.query(`select public.get_client_bookings() as bookings`)).rows[0].bookings;
+  await client.query("reset role");
+  const filled = (clientBookings ?? []).find((row) => Number(row.id) === Number(openBookingId));
+  const assigned = filled?.workers?.[0];
+  if (!assigned || assigned.name !== "Sam Worker" || assigned.phone !== "07111111111" || assigned.payRate || assigned.address) {
+    throw new Error("Client booking view did not return the allowed worker details");
+  }
+
   await become(ownerId);
   await client.query(`select public.anonymise_worker($1)`, [workerId]);
   await client.query("reset role");
@@ -779,6 +873,13 @@ async function main() {
     "public.decline_booking_request(bigint,text)",
     "public.set_clock_photo_required(boolean)",
     "public.attach_clock_photo(bigint,text)",
+    "public.list_open_shifts_for_worker()",
+    "public.apply_to_booking(bigint)",
+    "public.accept_shift_application(bigint)",
+    "public.decline_shift_application(bigint)",
+    "public.update_own_worker_profile(text,text,text,text,text,text,text)",
+    "public.update_own_client_profile(text,text,text)",
+    "public.sync_missed_checkin_alerts()",
   ];
   const serviceOnly = [
     "public.expire_and_cascade_offers()",

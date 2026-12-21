@@ -50,6 +50,7 @@ Apply these in filename order, on the project behind `NEXT_PUBLIC_SUPABASE_URL`:
 19. `202612171100_rates_requests_ranking.sql`
 20. `202612171200_register_payroll_photo.sql`
 21. `202612171300_offer_expiry_worker_cap.sql`
+22. `202612211000_applications_profiles_checkin.sql`
 
 ### Environment
 

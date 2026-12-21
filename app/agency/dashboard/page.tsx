@@ -3,6 +3,7 @@ import { addDays, londonToday, zonedWallTimeToUtc } from "@/lib/dates";
 import { documentExpiryState } from "@/lib/domain/assignment";
 import { formatDate, formatWhen, labelStatus } from "@/lib/format";
 import { one } from "@/lib/rows";
+import { loadMissedCheckIns } from "@/lib/agency/missed-checkins";
 import { dispatchOperationalNotices } from "@/lib/notify/dispatch";
 import { requireRole, STAFF_ROLES } from "@/lib/session";
 import { must } from "@/lib/errors";
@@ -13,13 +14,14 @@ export default async function DashboardPage() {
   const start = zonedWallTimeToUtc(today, "00:00").toISOString();
   const end = zonedWallTimeToUtc(addDays(today, 1), "00:00").toISOString();
   const agencyId = session.membership.agency_id;
-  const [todayBookings, openPositions, clockedIn, waiting, expiring, upcoming] = await Promise.all([
+  const [todayBookings, openPositions, clockedIn, waiting, expiring, upcoming, missed] = await Promise.all([
     must(session.supabase.from("bookings").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).gte("starts_at", start).lt("starts_at", end).neq("status", "cancelled")),
     must(session.supabase.from("shift_positions").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).in("status", ["open", "offered"])),
     must(session.supabase.from("attendance_records").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).eq("status", "clocked_in")),
     must(session.supabase.from("timesheets").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).in("status", ["worker_submitted", "client_approved", "client_disputed"])),
     must(session.supabase.from("worker_documents").select("id, document_type, expires_on, workers(display_name)").eq("agency_id", agencyId).eq("status", "verified").not("expires_on", "is", null).lte("expires_on", addDays(today, 30)).order("expires_on")),
     must(session.supabase.from("bookings").select("id, starts_at, ends_at, status, workers_required, clients(company_name), venues(name), job_roles(name), shift_positions(status)").eq("agency_id", agencyId).gte("starts_at", new Date().toISOString()).neq("status", "cancelled").order("starts_at").limit(6)),
+    loadMissedCheckIns(session.supabase, agencyId),
   ]);
 
   const noticeError = await dispatchOperationalNotices(session.supabase, agencyId).catch(() => "Notices could not be sent");
@@ -47,6 +49,20 @@ export default async function DashboardPage() {
       <div className="metrics">
         {metrics.map((metric) => <div className="metric" key={metric.label}><span>{metric.label}</span><b>{metric.value}</b><small>{metric.note}</small></div>)}
       </div>
+      {missed.length > 0 && (
+        <div className="card missed">
+          <div className="cardhead"><div><h3>Missed check-in</h3><p>Assigned workers who have not clocked in 15 minutes after the start</p></div></div>
+          {missed.map((row) => (
+            <div className="alert" key={row.positionId}>
+              <div className="grow">
+                <b><Link href={`/agency/bookings/${row.bookingId}#position-${row.positionId}`}>{row.workerName}</Link></b>
+                <span>{row.clientName} · {row.venueName} · {formatWhen(row.startsAt)}</span>
+              </div>
+              <span className="pill red">Not clocked in</span>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="twocol">
         <div className="card">
           <div className="cardhead"><div><h3>Upcoming bookings</h3><p>Next shifts that are not cancelled</p></div><Link href="/agency/bookings">View all</Link></div>
