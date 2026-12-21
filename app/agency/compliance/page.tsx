@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { londonToday } from "@/lib/dates";
 import { documentExpiryState } from "@/lib/domain/assignment";
+import { documentLabel } from "@/lib/domain/qualifications";
 import { formatDate, labelStatus } from "@/lib/format";
 import { one } from "@/lib/rows";
 import { requireRole, STAFF_ROLES } from "@/lib/session";
@@ -21,7 +22,7 @@ export default async function CompliancePage() {
             <div className="doc" key={document.id}>
               <div className="grow">
                 <b><Link href={`/agency/people/${document.worker_id}`}>{one(document.workers)?.display_name ?? "Worker"}</Link></b>
-                <span>{document.document_type === "food_hygiene_l2" ? "Food hygiene Level 2" : "Right to work"} · {labelStatus(document.status)}{document.expires_on ? ` · expires ${formatDate(document.expires_on)}` : ""}</span>
+                <span>{documentLabel(document.document_type)} · {labelStatus(document.status)}{document.expires_on ? ` · expires ${formatDate(document.expires_on)}` : ""}</span>
               </div>
               {document.status === "pending" && <span className="pill amber">Needs review</span>}
               {expiry === "expired" && <span className="pill red">Expired</span>}

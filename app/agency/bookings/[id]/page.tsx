@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { acceptApplication, assignWorker, cancelBooking, copyBooking, declineApplication, offerSelected, offerWorker, repeatBooking, updateBooking } from "@/app/agency/actions";
 import { loadMissedCheckIns } from "@/lib/agency/missed-checkins";
+import { signedAvatarMap } from "@/lib/avatars";
 import { Flash } from "@/components/flash";
 import { wallDateTime } from "@/lib/dates";
 import { formatPounds, formatWhen, labelStatus } from "@/lib/format";
@@ -14,7 +15,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
   const query = await searchParams;
   const bookingId = Number(id);
   const session = await requireRole(STAFF_ROLES);
-  const { data: booking, error: bookingError } = await session.supabase.from("bookings").select("id, client_id, venue_id, job_role_id, starts_at, ends_at, status, workers_required, pay_rate, charge_rate, break_minutes, uniform_requirements, cancellation_reason, clients(company_name), venues(name), job_roles(name), shift_positions(id, status, position_number, pay_rate, workers!shift_positions_assigned_worker_id_fkey(display_name))").eq("id", bookingId).eq("agency_id", session.membership.agency_id).maybeSingle();
+  const { data: booking, error: bookingError } = await session.supabase.from("bookings").select("id, client_id, venue_id, job_role_id, starts_at, ends_at, status, workers_required, pay_rate, charge_rate, break_minutes, uniform_requirements, cancellation_reason, clients(company_name), venues(name), job_roles(name), shift_positions(id, status, position_number, pay_rate, workers!shift_positions_assigned_worker_id_fkey(display_name, profiles(avatar_path)))").eq("id", bookingId).eq("agency_id", session.membership.agency_id).maybeSingle();
   if (bookingError) throw new Error(bookingError.message);
   if (!booking) notFound();
   const canAssign = (SCHEDULER_ROLES as readonly string[]).includes(session.membership.role) && ["unfilled", "partially_filled"].includes(booking.status);
@@ -30,8 +31,12 @@ export default async function BookingDetailPage({ params, searchParams }: { para
     canChange
       ? must(session.supabase.from("job_roles").select("id, name").eq("agency_id", session.membership.agency_id).eq("active", true).order("name"))
       : Promise.resolve({ data: [] }),
-    must(session.supabase.from("shift_applications").select("id, status, created_at, workers!shift_applications_worker_id_fkey(display_name)").eq("booking_id", bookingId).eq("agency_id", session.membership.agency_id).order("created_at")),
+    must(session.supabase.from("shift_applications").select("id, status, created_at, workers!shift_applications_worker_id_fkey(display_name, profiles(avatar_path))").eq("booking_id", bookingId).eq("agency_id", session.membership.agency_id).order("created_at")),
     loadMissedCheckIns(session.supabase, session.membership.agency_id),
+  ]);
+  const photos = await signedAvatarMap(session.supabase, [
+    ...(booking.shift_positions ?? []).map((position) => one(one(position.workers)?.profiles)?.avatar_path),
+    ...(applications ?? []).map((application) => one(one(application.workers)?.profiles)?.avatar_path),
   ]);
   const timeZone = agency?.timezone || "Europe/London";
   const wall = wallDateTime(booking.starts_at, timeZone);
@@ -66,9 +71,17 @@ export default async function BookingDetailPage({ params, searchParams }: { para
         <h3>Positions</h3>
         {(booking.shift_positions ?? []).sort((a, b) => a.position_number - b.position_number).map((position) => {
           const late = missed.some((row) => row.positionId === position.id);
+          const worker = one(position.workers);
+          const photo = photos.get(one(worker?.profiles)?.avatar_path ?? "");
           return (
             <div className="clientrow" id={`position-${position.id}`} key={position.id}>
-              <div className="grow"><b>Position {position.position_number}</b><span>{one(position.workers)?.display_name ?? "Unfilled"}{position.pay_rate ? ` · ${formatPounds(Number(position.pay_rate))}/hr` : ""}</span></div>
+              <div className="grow personline">
+                {photo ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img className="face" src={photo} alt="" />
+                ) : null}
+                <div><b>Position {position.position_number}</b><span>{worker?.display_name ?? "Unfilled"}{position.pay_rate ? ` · ${formatPounds(Number(position.pay_rate))}/hr` : ""}</span></div>
+              </div>
               <span className={`pill ${late ? "red" : ""}`}>{late ? "Not clocked in" : labelStatus(position.status)}</span>
             </div>
           );
@@ -79,11 +92,20 @@ export default async function BookingDetailPage({ params, searchParams }: { para
         <h3>Applications</h3>
         <p>Workers can apply for an open place. Accepting assigns them if they are still eligible and a place remains.</p>
         {(applications ?? []).length === 0 && <p>No applications yet.</p>}
-        {(applications ?? []).map((application) => (
+        {(applications ?? []).map((application) => {
+          const applicant = one(application.workers);
+          const photo = photos.get(one(applicant?.profiles)?.avatar_path ?? "");
+          return (
           <div className="clientrow" key={application.id}>
-            <div className="grow">
-              <b>{one(application.workers)?.display_name ?? "Worker"}</b>
-              <span>{formatWhen(application.created_at, timeZone)}</span>
+            <div className="grow personline">
+              {photo ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img className="face" src={photo} alt="" />
+              ) : null}
+              <div>
+                <b>{applicant?.display_name ?? "Worker"}</b>
+                <span>{formatWhen(application.created_at, timeZone)}</span>
+              </div>
             </div>
             <span className="pill">{labelStatus(application.status)}</span>
             {application.status === "pending" && (SCHEDULER_ROLES as readonly string[]).includes(session.membership.role) && ["unfilled", "partially_filled"].includes(booking.status) && (
@@ -101,7 +123,8 @@ export default async function BookingDetailPage({ params, searchParams }: { para
               </div>
             )}
           </div>
-        ))}
+          );
+        })}
       </div>
       {canChange && (
         <form action={updateBooking} className="card form">

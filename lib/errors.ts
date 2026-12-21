@@ -2,6 +2,15 @@ type QueryError = { message: string; code?: string };
 
 const FALLBACK = "Something went wrong, please try again";
 
+export function missingDatabaseChange(error: QueryError | null | undefined) {
+  const code = error?.code ?? "";
+  const message = error?.message ?? "";
+  return code === "PGRST202" || code === "PGRST204" || code === "42703" || code === "42883"
+    || /could not find the function/i.test(message)
+    || /could not find the '[^']+' column/i.test(message)
+    || /column .* does not exist/i.test(message);
+}
+
 export function friendlyError(error: QueryError | null | undefined): string {
   const message = error?.message?.trim() || FALLBACK;
   const code = error?.code ?? "";

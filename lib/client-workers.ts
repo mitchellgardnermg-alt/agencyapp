@@ -7,6 +7,11 @@ export const clientAssignedWorkerSchema = z.object({
   photoPath: z.string().nullable().optional(),
   rightToWork: z.string(),
   foodHygiene: z.string(),
+  qualifications: z.array(z.object({
+    type: z.string(),
+    status: z.string(),
+    expiresOn: z.string().nullable().optional(),
+  })).optional().default([]),
 });
 
 export type ClientAssignedWorker = z.infer<typeof clientAssignedWorkerSchema> & { photoUrl?: string | null };

@@ -708,33 +708,147 @@ async function main() {
 
   await become(workerUserId);
   await client.query(
-    `select public.update_own_worker_profile('Sam Worker', '07111111111', '1 High Street', 'London', 'SW1A 1AA', 'Alex Worker', '07222222222')`,
+    `select public.update_own_worker_profile('Sam Worker', '07111111111', '1 High Street', 'London', 'sw1a 1aa', 'Alex Worker', '07222222222', 'Partner', 'Southwark, City, southwark', '25', '1990-05-01')`,
   );
   await client.query("reset role");
-  const savedProfile = (await client.query(`select display_name, phone, address, emergency_contact from public.workers where id = $1`, [workerId])).rows[0];
+  const savedProfile = (await client.query(
+    `select display_name, phone, address, emergency_contact, preferred_locations, max_travel_miles,
+            (date_of_birth = '1990-05-01') as dob_ok
+     from public.workers where id = $1`,
+    [workerId],
+  )).rows[0];
   if (savedProfile.phone !== "07111111111" || savedProfile.address.postcode !== "SW1A 1AA") {
     throw new Error("Worker profile edit was not saved");
+  }
+  if (savedProfile.emergency_contact.relationship !== "Partner") throw new Error("Emergency relationship was not saved");
+  if (savedProfile.preferred_locations.length !== 2 || savedProfile.preferred_locations[0] !== "Southwark" || savedProfile.preferred_locations[1] !== "City") {
+    throw new Error(`Areas were not saved (${savedProfile.preferred_locations})`);
+  }
+  if (Number(savedProfile.max_travel_miles) !== 25 || savedProfile.dob_ok !== true) {
+    throw new Error("Date of birth or travel distance was not saved");
   }
   const profileAudit = await client.query(
     `select action from public.audit_logs where entity_type = 'worker' and entity_id = $1 and action = 'profile_updated'`,
     [String(workerId)],
   );
   if (profileAudit.rowCount !== 1) throw new Error("Worker profile edit was not audited");
+  await become(workerUserId);
+  await client.query(
+    `select public.update_own_worker_profile('Sam Worker', '07111111111', '1 High Street', 'London', 'SW1A 1AA', 'Alex Worker', '07222222222')`,
+  );
+  await client.query("reset role");
+  const keptWorker = (await client.query(
+    `select phone, emergency_contact, preferred_locations, max_travel_miles, (date_of_birth = '1990-05-01') as dob_ok
+     from public.workers where id = $1`,
+    [workerId],
+  )).rows[0];
+  if (keptWorker.phone !== "07111111111" || keptWorker.emergency_contact.relationship !== "Partner") {
+    throw new Error("An older worker profile save cleared the emergency relationship");
+  }
+  if (keptWorker.preferred_locations.length !== 2 || Number(keptWorker.max_travel_miles) !== 25 || keptWorker.dob_ok !== true) {
+    throw new Error("An older worker profile save cleared areas, travel or date of birth");
+  }
+
+  const avatarPath = `${agencyId}/${workerUserId}/avatar.png`;
+  await client.query(`insert into storage.objects (bucket_id, name) values ('avatars', $1)`, [avatarPath]);
+  await become(workerUserId);
+  await client.query(`select public.set_own_avatar_path($1)`, [avatarPath]);
+  await client.query("reset role");
+  const savedAvatar = (await client.query(`select avatar_path from public.profiles where id = $1`, [workerUserId])).rows[0];
+  if (savedAvatar.avatar_path !== avatarPath) throw new Error("Worker photo was not saved");
+  const photoAudit = (await client.query(
+    `select new_data from public.audit_logs where entity_type = 'worker' and entity_id = $1 and action = 'profile_updated' order by id desc limit 1`,
+    [String(workerId)],
+  )).rows[0];
+  if (photoAudit.new_data.avatar_path !== avatarPath) throw new Error("Photo change was not audited");
+  await expectRaise(
+    () => asUser(workerUserId, () => client.query(`select public.set_own_avatar_path($1)`, [`${otherAgencyId}/${workerUserId}/avatar.png`])),
+    "Photo path is not allowed",
+  );
+  const leakedProfile = await asUser(clientUserId, () => client.query(`select id from public.profiles where id = $1`, [workerUserId]));
+  if (leakedProfile.rowCount !== 0) throw new Error("Client could read a worker profile");
+  const staffPhoto = await asUser(ownerId, () => client.query(`select avatar_path from public.profiles where id = $1`, [workerUserId]));
+  if (staffPhoto.rows[0]?.avatar_path !== avatarPath) throw new Error("Agency could not read the worker photo");
+
+  const foreignAvatar = `${otherAgencyId}/${otherWorkerUserId}/avatar.png`;
+  await client.query(`insert into storage.objects (bucket_id, name) values ('avatars', $1)`, [foreignAvatar]);
+  await become(workerUserId);
+  const foreignDelete = await client.query(`delete from storage.objects where bucket_id = 'avatars' and name = $1 returning name`, [foreignAvatar]);
+  const ownDelete = await client.query(`delete from storage.objects where bucket_id = 'avatars' and name = $1 returning name`, [`${agencyId}/${workerUserId}/face.png`]);
+  await client.query("reset role");
+  if (foreignDelete.rowCount !== 0) throw new Error("Worker deleted another agency photo");
+  const foreignStill = await client.query(`select name from storage.objects where bucket_id = 'avatars' and name = $1`, [foreignAvatar]);
+  if (foreignStill.rowCount !== 1) throw new Error("Another agency photo disappeared");
+  if (ownDelete.rowCount !== 1) throw new Error("Worker could not delete their own photo");
+
+  const licenceId = (await client.query(
+    `insert into public.worker_documents (agency_id, worker_id, document_type, status, storage_path)
+     values ($1, $2, 'personal_licence', 'pending', $3) returning id`,
+    [agencyId, workerId, `${agencyId}/${workerId}/licence.pdf`],
+  )).rows[0].id;
+  await expectRaise(
+    () => asUser(ownerId, () => client.query(`select public.verify_worker_document($1, 'approve')`, [licenceId])),
+    "This certificate needs a file and an expiry date",
+  );
+
+  await expectRaise(
+    () => asUser(workerUserId, () => client.query(
+      `select public.update_own_client_profile(p_contact => 'Nope', p_phone => null, p_email => 'nope@example.com', p_company => 'River Kitchen')`,
+    )),
+    "Client account required",
+  );
+  await expectRaise(
+    () => asUser(clientUserId, () => client.query(
+      `select public.update_own_agency_profile('Harbour Hospitality', 'Harbour Hospitality', null, null, null, null, null, false)`,
+    )),
+    "Agency access required",
+  );
+  await expectRaise(
+    () => asUser(financeUserId, () => client.query(
+      `select public.update_own_agency_profile('Harbour Hospitality', 'Harbour Hospitality', null, null, null, null, null, false)`,
+    )),
+    "Agency access required",
+  );
+  await become(ownerId);
+  await client.query(
+    `select public.update_own_agency_profile('Harbour Hospitality', 'Harbour Hospitality', '02070000000', 'Hello@Harbour.example', '1 Harbour Road', 'GB123456789', null, false)`,
+  );
+  await client.query("reset role");
+  const savedAgency = (await client.query(`select phone, contact_email, address, vat_number from public.agencies where id = $1`, [agencyId])).rows[0];
+  if (savedAgency.phone !== "02070000000" || savedAgency.contact_email !== "hello@harbour.example" || savedAgency.address !== "1 Harbour Road") {
+    throw new Error("Agency profile was not saved");
+  }
+  const agencyAudit = await client.query(`select action from public.audit_logs where entity_type = 'agency' and entity_id = $1 and action = 'profile_updated'`, [String(agencyId)]);
+  if (agencyAudit.rowCount !== 1) throw new Error("Agency profile edit was not audited");
 
   await become(clientUserId);
-  await client.query(`select public.update_own_client_profile('River Desk', '02079460000', 'desk@river.example')`);
+  await client.query(
+    `select public.update_own_client_profile(p_contact => 'River Desk', p_phone => '02079460000', p_email => 'desk@river.example', p_company => 'River Kitchen', p_line1 => '10 River Street', p_city => 'London', p_postcode => 'e1 1aa', p_billing_line1 => 'Accounts', p_billing_city => 'London', p_billing_postcode => 'EC2A 1BB')`,
+  );
   const leakedApplications = await client.query(`select id from public.shift_applications`);
   await client.query("reset role");
   if (leakedApplications.rowCount !== 0) throw new Error("Client could read shift applications");
-  const savedClient = (await client.query(`select main_contact_name, phone, email from public.clients where id = $1`, [clientId])).rows[0];
-  if (savedClient.main_contact_name !== "River Desk" || savedClient.phone !== "02079460000") {
+  const savedClient = (await client.query(`select company_name, main_contact_name, phone, email, address, billing_address from public.clients where id = $1`, [clientId])).rows[0];
+  if (savedClient.main_contact_name !== "River Desk" || savedClient.phone !== "02079460000" || savedClient.company_name !== "River Kitchen") {
     throw new Error("Client profile edit was not saved");
+  }
+  if (savedClient.address.postcode !== "E1 1AA" || savedClient.billing_address.postcode !== "EC2A 1BB") {
+    throw new Error("Client addresses were not saved");
   }
   const clientAudit = await client.query(
     `select action from public.audit_logs where entity_type = 'client' and entity_id = $1 and action = 'profile_updated'`,
     [String(clientId)],
   );
   if (clientAudit.rowCount !== 1) throw new Error("Client profile edit was not audited");
+  await become(clientUserId);
+  await client.query(
+    `select public.update_own_client_profile(p_contact => 'River Desk', p_phone => '02079460000', p_email => 'desk@river.example')`,
+  );
+  await client.query("reset role");
+  const keptClient = (await client.query(`select company_name, address, billing_address from public.clients where id = $1`, [clientId])).rows[0];
+  if (keptClient.company_name !== "River Kitchen" || keptClient.address.postcode !== "E1 1AA" || keptClient.billing_address.postcode !== "EC2A 1BB") {
+    throw new Error("An older client profile save cleared the company name or addresses");
+  }
 
   const openStarts = new Date(Date.now() + 6 * 86400000).toISOString();
   const openEnds = new Date(Date.now() + 6 * 86400000 + 6 * 3600000).toISOString();
@@ -823,6 +937,22 @@ async function main() {
   if (!assigned || assigned.name !== "Sam Worker" || assigned.phone !== "07111111111" || assigned.payRate || assigned.address) {
     throw new Error("Client booking view did not return the allowed worker details");
   }
+  if (assigned.photoPath !== avatarPath) throw new Error("Client booking view did not include the worker photo");
+  const shownHygiene = (assigned.qualifications ?? []).find((row) => row.type === "food_hygiene_l2");
+  if (!shownHygiene || shownHygiene.status !== "verified" || assigned.storage_path || assigned.share_code) {
+    throw new Error("Client booking view did not include qualifications safely");
+  }
+  const shownLicence = (assigned.qualifications ?? []).find((row) => row.type === "personal_licence");
+  if (!shownLicence || shownLicence.status !== "pending") throw new Error("Client booking view hid the personal licence");
+  const bareHygiene = (await client.query(
+    `insert into public.worker_documents (agency_id, worker_id, document_type, status, storage_path)
+     values ($1, $2, 'food_hygiene_l2', 'pending', $3) returning id`,
+    [agencyId, workerId, `${agencyId}/${workerId}/hygiene-2.pdf`],
+  )).rows[0].id;
+  await expectRaise(
+    () => asUser(ownerId, () => client.query(`select public.verify_worker_document($1, 'approve')`, [bareHygiene])),
+    "Level 2 food hygiene needs a certificate file and an expiry date",
+  );
 
   await become(ownerId);
   await client.query(`select public.anonymise_worker($1)`, [workerId]);
@@ -912,8 +1042,10 @@ async function main() {
     "public.apply_to_booking(bigint)",
     "public.accept_shift_application(bigint)",
     "public.decline_shift_application(bigint)",
-    "public.update_own_worker_profile(text,text,text,text,text,text,text)",
-    "public.update_own_client_profile(text,text,text)",
+    "public.update_own_worker_profile(text,text,text,text,text,text,text,text,text,text,text)",
+    "public.update_own_client_profile(text,text,text,text,text,text,text,text,text,text)",
+    "public.update_own_agency_profile(text,text,text,text,text,text,text,boolean)",
+    "public.set_own_avatar_path(text)",
     "public.sync_missed_checkin_alerts()",
   ];
   const serviceOnly = [

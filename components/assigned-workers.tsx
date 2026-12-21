@@ -1,4 +1,5 @@
-import { labelStatus } from "@/lib/format";
+import { labelStatus, formatDate } from "@/lib/format";
+import { documentLabel } from "@/lib/domain/qualifications";
 import type { ClientAssignedWorker } from "@/lib/client-workers";
 
 export function AssignedWorkers({ workers }: { workers: Array<string | ClientAssignedWorker> }) {
@@ -19,6 +20,9 @@ export function AssignedWorkers({ workers }: { workers: Array<string | ClientAss
               <b>{worker.name}</b>
               <span>{worker.role}{worker.phone ? ` · ${worker.phone}` : ""}</span>
               <span>Right to work {labelStatus(worker.rightToWork)} · Food hygiene {labelStatus(worker.foodHygiene)}</span>
+              {(worker.qualifications ?? []).map((item) => (
+                <span key={item.type}>{documentLabel(item.type)} {labelStatus(item.status)}{item.expiresOn ? ` · expires ${formatDate(item.expiresOn)}` : ""}</span>
+              ))}
             </div>
           </div>
         );

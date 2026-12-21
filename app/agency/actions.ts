@@ -442,7 +442,7 @@ export async function assignWorker(formData: FormData) {
 
 const documentSchema = z.object({
   workerId: z.coerce.number().int().positive(),
-  documentType: z.enum(["right_to_work", "food_hygiene_l2"]),
+  documentType: z.enum(["right_to_work", "food_hygiene_l2", "personal_licence", "allergen_awareness", "first_aid", "other"]),
   shareCode: shareCode.optional().default(""),
   checkedOn: z.string().optional().default(""),
   expiresOn: z.string().optional().default(""),
@@ -467,6 +467,15 @@ export async function uploadComplianceDocument(formData: FormData) {
   const hasFile = file instanceof File && file.size > 0;
   if (input.documentType === "food_hygiene_l2" && !hasFile) fail(returnTo(session.membership.role, input.workerId), "Upload the Level 2 certificate");
   if (input.documentType === "food_hygiene_l2" && !input.expiresOn) fail(returnTo(session.membership.role, input.workerId), "Enter the certificate expiry date");
+  if ((input.documentType === "personal_licence" || input.documentType === "first_aid") && !hasFile) {
+    fail(returnTo(session.membership.role, input.workerId), "Upload the certificate");
+  }
+  if ((input.documentType === "personal_licence" || input.documentType === "first_aid") && !input.expiresOn) {
+    fail(returnTo(session.membership.role, input.workerId), "Enter the certificate expiry date");
+  }
+  if ((input.documentType === "allergen_awareness" || input.documentType === "other") && !hasFile) {
+    fail(returnTo(session.membership.role, input.workerId), "Upload the certificate");
+  }
   if (input.documentType === "right_to_work" && !hasFile && !input.shareCode) {
     fail(returnTo(session.membership.role, input.workerId), "Upload a document or enter a share code");
   }

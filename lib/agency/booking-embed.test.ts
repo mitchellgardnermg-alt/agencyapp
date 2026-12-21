@@ -14,7 +14,7 @@ const detail = readFileSync("app/agency/bookings/[id]/page.tsx", "utf8");
 
 describe("booking detail worker embed", () => {
   it("names the assigned-worker foreign key and surfaces a query error", () => {
-    expect(detail).toContain("workers!shift_positions_assigned_worker_id_fkey(display_name)");
+    expect(detail).toContain("workers!shift_positions_assigned_worker_id_fkey(display_name, profiles(avatar_path))");
     const thrown = detail.indexOf("if (bookingError) throw new Error(bookingError.message)");
     const missing = detail.indexOf("if (!booking) notFound()");
     expect(thrown).toBeGreaterThan(-1);
