@@ -13,6 +13,7 @@ function sourceFiles(dir: string): string[] {
 const creatorSources = sourceFiles("app/creator").map((path) => readFileSync(path, "utf8"));
 const preview = readFileSync("lib/platform/preview.ts", "utf8");
 const allowlist = readFileSync("lib/platform/creator.ts", "utf8");
+const testActions = readFileSync("app/creator/actions.ts", "utf8");
 const agencyLayout = readFileSync("app/agency/layout.tsx", "utf8");
 
 describe("creator view authorisation", () => {
@@ -37,7 +38,7 @@ describe("creator view authorisation", () => {
     }
   });
 
-  it("does not expose clock-in, offers, documents or timesheet approval from the creator screens", () => {
+  it("enters the normal portal instead of bypassing feature authorisation", () => {
     const joined = creatorSources.join("\n");
     for (const forbidden of [
       "ClockPanel",
@@ -60,5 +61,13 @@ describe("creator view authorisation", () => {
     expect(preview).toContain('.from("audit_logs").insert(');
     expect(preview).not.toContain("share_code");
     expect(preview).not.toContain("storage_path");
+    expect(testActions).toContain("isCreatorTestAccount");
+    expect(testActions).toContain('type: "magiclink"');
+    expect(testActions).toContain("verifyOtp");
+    expect(testActions).toContain("creatorTestSessionForUser");
+    expect(testActions).toContain('.eq("role", "worker")');
+    expect(testActions).toContain('.eq("role", "client")');
+    expect(testActions).not.toContain(".update(");
+    expect(testActions).not.toContain(".delete(");
   });
 });

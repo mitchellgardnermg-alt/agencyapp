@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { Bell, Building2, CalendarClock, CalendarDays, CalendarRange, CircleDollarSign, FileCheck2, Inbox, LayoutDashboard, Menu, ScrollText, ShieldCheck, UserRound, Users, WalletCards, X } from "lucide-react";
 import { signOut } from "@/app/auth/login/actions";
+import { exitCreatorTestAccount } from "@/app/creator/actions";
 
 type Portal = "agency" | "employee" | "client";
 
@@ -71,6 +72,7 @@ export function PortalShell({
   linkRoot,
   creatorHref,
   viewBanner,
+  interactiveTest,
   unreadCount = 0,
   personPhotoUrl,
   children,
@@ -87,6 +89,7 @@ export function PortalShell({
   linkRoot?: string;
   creatorHref?: string;
   viewBanner?: { text: string; exitHref: string };
+  interactiveTest?: boolean;
   unreadCount?: number;
   personPhotoUrl?: string | null;
   children: React.ReactNode;
@@ -157,6 +160,12 @@ export function PortalShell({
             <div className="creatorbanner">
               <p>{viewBanner.text}</p>
               <Link href={viewBanner.exitHref}>Exit</Link>
+            </div>
+          )}
+          {interactiveTest && (
+            <div className="creatorbanner">
+              <p><b>Interactive creator test</b> — changes are saved to this test account.</p>
+              <form action={exitCreatorTestAccount}><button type="submit">Exit test account</button></form>
             </div>
           )}
           {portal === "agency" && readOnly && <p className="form-error">This agency is read-only until the subscription is active. Clock-in and client approval of hours still work. Open Settings to subscribe.</p>}

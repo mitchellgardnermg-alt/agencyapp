@@ -3,6 +3,7 @@ import { signedAvatarUrl } from "@/lib/avatars";
 import { notificationCount } from "@/lib/notifications";
 import { requireRole } from "@/lib/session";
 import { must } from "@/lib/errors";
+import { creatorTestSessionForUser } from "@/lib/platform/test-session";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,7 @@ export default async function EmployeeLayout({ children }: { children: React.Rea
       logoUrl={logoUrl}
       personPhotoUrl={await signedAvatarUrl(session.supabase, profile?.avatar_path)}
       unreadCount={await notificationCount(session.supabase, session.user.id)}
+      interactiveTest={Boolean(await creatorTestSessionForUser(session.user.id))}
     >
       {children}
     </PortalShell>

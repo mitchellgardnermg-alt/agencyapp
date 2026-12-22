@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { signOut } from "@/app/auth/login/actions";
+import { enterCreatorTestAccount } from "@/app/creator/actions";
 import { loadCreatorDirectory, requireCreator } from "@/lib/platform/preview";
 import { labelStatus } from "@/lib/format";
 
@@ -7,7 +8,8 @@ export const dynamic = "force-dynamic";
 
 const STAFF = new Set(["owner", "admin", "scheduler", "finance"]);
 
-export default async function CreatorHome() {
+export default async function CreatorHome({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+  const query = await searchParams;
   const session = await requireCreator();
   const directory = await loadCreatorDirectory();
   const deskAgencyId = session.membership && STAFF.has(session.membership.role) ? session.membership.agency_id : null;
@@ -18,11 +20,12 @@ export default async function CreatorHome() {
         <div>
           <p className="eyebrow">CREATOR</p>
           <h1>Test account workspace</h1>
-          <p>Open the worker and client test accounts with a complete demo lifecycle. Real accounts never appear in this creator view.</p>
+          <p>Enter a real test session and use every worker or client feature exactly as that account would. Real accounts never appear here.</p>
         </div>
         <form action={signOut}><button className="secondary" type="submit">Sign out</button></form>
       </div>
       {directory.error && <p className="form-error">{directory.error}</p>}
+      {query.error && <p className="form-error">{query.error}</p>}
       {!directory.error && directory.agencies.length === 0 && (
         <div className="card"><p>No test accounts were found. Test identities need a +worker, +client or +test email tag, or a .test email domain.</p></div>
       )}
@@ -37,18 +40,24 @@ export default async function CreatorHome() {
           <h3>Workers</h3>
           {agency.workers.length === 0 && <p>No workers yet. The worker portal stays empty until someone is on the books.</p>}
           {agency.workers.map((worker) => (
-            <Link className="creatorperson" key={worker.id} href={`/creator/worker/${worker.id}`}>
+            <form className="creatorperson creatoraccount" key={worker.id} action={enterCreatorTestAccount}>
+              <input type="hidden" name="kind" value="worker" />
+              <input type="hidden" name="id" value={worker.id} />
               <span><b>{worker.name}</b><small>Worker test account</small></span>
               <span className="pill">{labelStatus(worker.status)}</span>
-            </Link>
+              <button className="primary" type="submit">Enter worker app</button>
+            </form>
           ))}
           <h3>Clients</h3>
           {agency.clients.length === 0 && <p>No clients yet. The client portal stays empty until a venue is added.</p>}
           {agency.clients.map((client) => (
-            <Link className="creatorperson" key={client.id} href={`/creator/client/${client.id}`}>
+            <form className="creatorperson creatoraccount" key={client.id} action={enterCreatorTestAccount}>
+              <input type="hidden" name="kind" value="client" />
+              <input type="hidden" name="id" value={client.id} />
               <span><b>{client.name}</b><small>Client test account</small></span>
               <span className="pill">{labelStatus(client.status)}</span>
-            </Link>
+              <button className="primary" type="submit">Enter client app</button>
+            </form>
           ))}
         </section>
       ))}
