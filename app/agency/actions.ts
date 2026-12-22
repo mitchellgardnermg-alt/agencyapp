@@ -17,7 +17,7 @@ function fail(path: string, message: string): never {
 const workerSchema = z.object({
   name: z.string().trim().min(2).max(120),
   email: z.string().trim().email(),
-  phone: z.string().trim().max(30).optional().default(""),
+  phone: z.string().trim().max(30).optional().default("").refine((value) => !value || /^[0-9 +()\-]+$/.test(value) && value.replace(/\D/g, "").length >= 7 && value.replace(/\D/g, "").length <= 15, "Enter a phone number using digits, spaces, +, - or brackets"),
   roleId: z.coerce.number().int().positive(),
   payRate: z.coerce.number().min(0).max(500),
   location: z.string().trim().max(80).optional().default(""),
@@ -27,7 +27,7 @@ const clientSchema = z.object({
   company: z.string().trim().min(2).max(160),
   contact: z.string().trim().max(120).optional().default(""),
   email: z.string().trim().email(),
-  phone: z.string().trim().max(30).optional().default(""),
+  phone: z.string().trim().max(30).optional().default("").refine((value) => !value || /^[0-9 +()\-]+$/.test(value) && value.replace(/\D/g, "").length >= 7 && value.replace(/\D/g, "").length <= 15, "Enter a phone number using digits, spaces, +, - or brackets"),
   venue: z.string().trim().min(2).max(160),
   line1: z.string().trim().min(2).max(160),
   city: z.string().trim().min(2).max(80),
@@ -504,6 +504,24 @@ export async function uploadComplianceDocument(formData: FormData) {
   if (error) fail(returnTo(session.membership.role, input.workerId), friendlyError(error));
   revalidatePath(returnTo(session.membership.role, input.workerId));
   redirect(`${returnTo(session.membership.role, input.workerId)}?notice=Document submitted for review`);
+}
+
+export async function recordNoShow(formData: FormData) {
+  const session = await requireRole(SCHEDULER_ROLES);
+  const positionId = Number(formData.get("positionId"));
+  const bookingId = Number(formData.get("bookingId"));
+  const destination = bookingId ? `/agency/bookings/${bookingId}` : "/agency/dashboard";
+  await requireWritable(session, destination);
+  if (!positionId) fail(destination, "Choose a shift to record");
+  const { error } = await session.supabase.rpc("record_shift_no_show", { p_position_id: positionId });
+  if (error && /could not find the function|PGRST202/i.test(`${error.code ?? ""} ${error.message}`)) {
+    fail(destination, "Recording a no-show needs the database update");
+  }
+  if (error) fail(destination, friendlyError(error));
+  revalidatePath("/agency/dashboard");
+  revalidatePath("/agency/bookings");
+  if (bookingId) revalidatePath(`/agency/bookings/${bookingId}`);
+  redirect(`${destination}?notice=No-show recorded`);
 }
 
 export async function reviewDocument(formData: FormData) {

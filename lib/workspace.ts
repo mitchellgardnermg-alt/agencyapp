@@ -17,6 +17,7 @@ export const clockShiftSchema = z.object({
   payRate: z.coerce.number(),
   attendanceStatus: z.string(),
   timesheetStatus: z.string().nullable().optional(),
+  noShowRecordedAt: z.string().nullable().optional(),
 });
 
 export const workspaceTimesheetSchema = z.object({

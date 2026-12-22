@@ -1,15 +1,17 @@
 import Link from "next/link";
-import { londonToday } from "@/lib/dates";
+import { zonedToday } from "@/lib/dates";
 import { documentExpiryState } from "@/lib/domain/assignment";
 import { documentLabel } from "@/lib/domain/qualifications";
 import { formatDate, labelStatus } from "@/lib/format";
 import { one } from "@/lib/rows";
 import { requireRole, STAFF_ROLES } from "@/lib/session";
 import { must } from "@/lib/errors";
+import { loadAgencyTimeZone } from "@/lib/agency-timezone";
 
 export default async function CompliancePage() {
   const session = await requireRole(STAFF_ROLES);
-  const today = londonToday();
+  const timeZone = await loadAgencyTimeZone(session.supabase, session.membership.agency_id);
+  const today = zonedToday(timeZone);
   const { data: documents } = await must(session.supabase.from("worker_documents").select("id, document_type, status, expires_on, checked_on, worker_id, workers(display_name)").eq("agency_id", session.membership.agency_id).order("expires_on", { ascending: true, nullsFirst: false }));
   return (
     <>

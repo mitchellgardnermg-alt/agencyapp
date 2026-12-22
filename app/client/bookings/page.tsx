@@ -1,6 +1,7 @@
 import { requestBooking } from "@/app/client/actions";
 import { AssignedWorkers } from "@/components/assigned-workers";
 import { Flash } from "@/components/flash";
+import { loadAgencyTimeZone } from "@/lib/agency-timezone";
 import { withWorkerPhotos } from "@/lib/client-booking-photos";
 import { friendlyError, must } from "@/lib/errors";
 import { formatPounds, formatWhen, labelStatus } from "@/lib/format";
@@ -12,11 +13,12 @@ import { z } from "zod";
 export default async function ClientBookingsPage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
   const params = await searchParams;
   const session = await requireRole(["client"]);
-  const [{ data, error }, { data: venues }, { data: roles }, { data: requests }] = await Promise.all([
+  const [{ data, error }, { data: venues }, { data: roles }, { data: requests }, timeZone] = await Promise.all([
     session.supabase.rpc("get_client_bookings"),
     must(session.supabase.from("venues").select("id, name").eq("agency_id", session.membership.agency_id).order("name")),
     must(session.supabase.from("job_roles").select("id, name").eq("agency_id", session.membership.agency_id).eq("active", true).order("name")),
     must(session.supabase.from("booking_requests").select("id, status, starts_at, decline_reason, venues(name), job_roles(name)").eq("agency_id", session.membership.agency_id).order("created_at", { ascending: false }).limit(20)),
+    loadAgencyTimeZone(session.supabase, session.membership.agency_id),
   ]);
   const bookings = z.array(clientBookingSchema).safeParse(data ?? []);
   const rows = bookings.success ? bookings.data : [];
@@ -29,7 +31,7 @@ export default async function ClientBookingsPage({ searchParams }: { searchParam
       <Flash error={params.error} notice={params.notice} />
       {error && <p className="form-error">{friendlyError(error)}</p>}
       {!bookings.success && <p className="form-error">Bookings could not be read.</p>}
-      <div className="intro"><div><h2>Bookings</h2><p>Charge rates are what your venue is billed per hour after the break is removed. A request stays here until the agency approves or declines it.</p></div></div>
+      <div className="intro"><div><h2>Bookings</h2><p>Charge rates are what your venue is billed per hour after the break is removed. A request stays here until the agency approves or declines it. Times use {timeZone}.</p></div></div>
       <form action={requestBooking} className="card form">
         <h3 className="wide2">Request staff</h3>
         {(venues ?? []).length === 0 && <p className="wide2">No venue is linked to this account yet.</p>}
@@ -60,7 +62,7 @@ export default async function ClientBookingsPage({ searchParams }: { searchParam
             <div className="clientrow" key={request.id}>
               <div className="grow">
                 <b>{one(request.job_roles)?.name} · {one(request.venues)?.name}</b>
-                <span>{formatWhen(request.starts_at)}{request.decline_reason ? ` · ${request.decline_reason}` : ""}</span>
+                <span>{formatWhen(request.starts_at, timeZone)}{request.decline_reason ? ` · ${request.decline_reason}` : ""}</span>
               </div>
               <span className="pill">{labelStatus(request.status)}</span>
             </div>
@@ -70,11 +72,11 @@ export default async function ClientBookingsPage({ searchParams }: { searchParam
       <div className="card">
         {withPhotos.length === 0 && <p>No bookings yet.</p>}
         {withPhotos.map((booking) => (
-          <div className="clientrow" key={booking.id}>
+          <div className="clientrow coverrow" key={booking.id}>
             <div className="grow">
               <b>{booking.role} · {booking.venue}</b>
-              <span>{formatWhen(booking.startsAt)} – {formatWhen(booking.endsAt)}</span>
-              <AssignedWorkers workers={booking.workers} />
+              <span>{formatWhen(booking.startsAt, timeZone)} – {formatWhen(booking.endsAt, timeZone)}</span>
+              <AssignedWorkers workers={booking.workers} startsAt={booking.startsAt} endsAt={booking.endsAt} />
             </div>
             <strong>{formatPounds(booking.chargeRate)}/hr</strong>
             <span className="pill">{labelStatus(booking.status)}</span>

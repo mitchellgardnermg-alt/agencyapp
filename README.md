@@ -53,6 +53,7 @@ Apply these in filename order, on the project behind `NEXT_PUBLIC_SUPABASE_URL`:
 22. `202612211000_applications_profiles_checkin.sql`
 23. `20261221223031_account_profiles.sql`
 24. `202612212310_alerts_and_notifications.sql` — apply before or after deploying this app. Either order is safe. The current app still marks its own notifications read, and the replacement missed check-in function keeps the same signature. Apply the migration to stop stale alerts and to stop staff rewriting another person's notifications; deploy the app so the dashboard card uses the same end bound.
+25. `202612221200_round3_profiles_noshow.sql` — apply before or after deploying this app. Either order is safe. Recommended: apply the migration, then deploy the app. Profile functions keep the same signatures, extra JSON fields are ignored by the live app, and the no-show column is unused until the new app records one. If the app is deployed first, profile saves still work, no-show recording asks for the database update, and client progress falls back until attendance fields exist.
 
 ### Environment
 

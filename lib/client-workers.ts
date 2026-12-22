@@ -12,6 +12,10 @@ export const clientAssignedWorkerSchema = z.object({
     status: z.string(),
     expiresOn: z.string().nullable().optional(),
   })).optional().default([]),
+  attendanceStatus: z.string().nullable().optional(),
+  clockedInAt: z.string().nullable().optional(),
+  clockedOutAt: z.string().nullable().optional(),
+  noShow: z.boolean().nullable().optional(),
 });
 
 export type ClientAssignedWorker = z.infer<typeof clientAssignedWorkerSchema> & { photoUrl?: string | null };

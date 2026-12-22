@@ -17,7 +17,7 @@ export default async function WorkerPreviewAvailability({ params }: { params: Pr
           <div className="clientrow" key={window.id}>
             <div className="grow">
               <b>{window.kind === "available" ? "Available" : "Unavailable"}</b>
-              <span>{formatWhen(window.startsAt)} – {formatWhen(window.endsAt)}{window.notes ? ` · ${window.notes}` : ""}</span>
+              <span>{formatWhen(window.startsAt, frame.worker.timeZone)} – {formatWhen(window.endsAt, frame.worker.timeZone)}{window.notes ? ` · ${window.notes}` : ""}</span>
             </div>
           </div>
         ))}

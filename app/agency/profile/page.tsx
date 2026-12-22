@@ -40,16 +40,17 @@ export default async function AgencyProfilePage({ searchParams }: { searchParams
         </div>
       </div>
       <Completeness score={score} />
-      <div className="card photobox">
+      <div className="card photobox logobox">
         {logoUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={logoUrl} alt="" />
+          <img src={logoUrl} alt="Agency logo" />
         ) : (
           <i className="avatar">{(agency?.display_name || agency?.name || "A").slice(0, 1).toUpperCase()}</i>
         )}
         <div>
+          <p className="logolabel">Agency logo</p>
           <b>{agency?.display_name || agency?.name}</b>
-          <p>{agencyEmail || "No contact email yet"}{agencyPhone ? ` · ${agencyPhone}` : ""}</p>
+          <p>{logoUrl ? "Shown to workers and clients." : "No logo uploaded yet."} {agencyEmail || "No contact email yet"}{agencyPhone ? ` · ${agencyPhone}` : ""}</p>
         </div>
       </div>
       {canEdit ? (

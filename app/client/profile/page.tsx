@@ -70,7 +70,7 @@ export default async function ClientProfilePage({ searchParams }: { searchParams
         <p className="wide2">Invoices use this address. Payment terms are {client?.payment_terms_days ?? 30} days and are set by the agency.</p>
         <label className="checkline wide2">
           <input type="checkbox" name="billingSame" defaultChecked={billingSame} />
-          Billing address is the same as the company address
+          <span>Billing address is the same as the company address</span>
         </label>
         <label className="wide2">Billing address
           <input name="billingLine1" maxLength={160} defaultValue={textField(client?.billing_address, "line1")} />

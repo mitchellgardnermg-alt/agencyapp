@@ -23,7 +23,7 @@ export default async function WorkerPreviewHome({ params }: { params: Promise<{ 
           <h3>{next.client}</h3>
           <p>{next.roleName} · {next.venue}</p>
           <div className="facts">
-            <span>{formatWhen(next.startsAt)} – {formatWhen(next.endsAt)}</span>
+            <span>{formatWhen(next.startsAt, frame.worker.timeZone)} – {formatWhen(next.endsAt, frame.worker.timeZone)}</span>
             <span>{next.addressLine || "Address on the booking"}</span>
             <span>{next.uniform || "Follow the venue instructions"}</span>
             <span>{formatPounds(next.payRate)} per hour</span>

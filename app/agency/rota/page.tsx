@@ -22,8 +22,8 @@ export default async function RotaPage({ searchParams }: { searchParams: Promise
     .from("bookings")
     .select("id, starts_at, ends_at, status, workers_required, clients(company_name), venues(name), job_roles(name), shift_positions(status, assigned_worker_id, workers!shift_positions_assigned_worker_id_fkey(display_name))")
     .eq("agency_id", session.membership.agency_id)
-    .gte("starts_at", start.toISOString())
     .lt("starts_at", end.toISOString())
+    .gt("ends_at", start.toISOString())
     .neq("status", "cancelled")
     .order("starts_at"));
 
@@ -36,7 +36,8 @@ export default async function RotaPage({ searchParams }: { searchParams: Promise
     const workerIds = positions
       .filter((position) => (position.status === "assigned" || position.status === "completed") && position.assigned_worker_id)
       .map((position) => position.assigned_worker_id as number);
-    const day = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(booking.starts_at));
+    const startDay = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(booking.starts_at));
+    const day = startDay < monday ? monday : startDay;
     return {
       id: booking.id,
       startsAt: booking.starts_at,

@@ -1,4 +1,5 @@
 import { documentExpiryState } from "@/lib/domain/assignment";
+import { currentDocuments, supersededRejected } from "@/lib/domain/document-rows";
 import { documentLabel, isQualification, latestByType, qualificationTypes } from "@/lib/domain/qualifications";
 import { formatDate, labelStatus } from "@/lib/format";
 
@@ -37,13 +38,32 @@ export function QualificationList({ documents, today }: { documents: Row[]; toda
 
 export function DocumentRows({ documents, today }: { documents: Row[]; today: string }) {
   if (documents.length === 0) return <p>Nothing uploaded yet.</p>;
-  return documents.map((document) => (
-    <div className="doc" key={document.id}>
-      <div className="grow">
-        <b>{documentLabel(document.document_type)}</b>
-        <span>{labelStatus(document.status)}{document.expires_on ? ` · expires ${formatDate(document.expires_on)}` : ""}</span>
-      </div>
-      {documentExpiryState(document.expires_on, today) === "expired" && <span className="pill red">Expired</span>}
-    </div>
-  ));
+  const current = currentDocuments(documents);
+  const earlier = supersededRejected(documents);
+  return (
+    <>
+      {current.map((document) => (
+        <div className="doc" key={document.id}>
+          <div className="grow">
+            <b>{documentLabel(document.document_type)}</b>
+            <span>{labelStatus(document.status)}{document.expires_on ? ` · expires ${formatDate(document.expires_on)}` : ""}</span>
+          </div>
+          {documentExpiryState(document.expires_on, today) === "expired" && <span className="pill red">Expired</span>}
+        </div>
+      ))}
+      {earlier.length > 0 && (
+        <details className="earlierdocs">
+          <summary>Earlier rejected uploads ({earlier.length})</summary>
+          {earlier.map((document) => (
+            <div className="doc muted" key={document.id}>
+              <div className="grow">
+                <b>{documentLabel(document.document_type)}</b>
+                <span>{labelStatus(document.status)}{document.expires_on ? ` · expires ${formatDate(document.expires_on)}` : ""}</span>
+              </div>
+            </div>
+          ))}
+        </details>
+      )}
+    </>
+  );
 }

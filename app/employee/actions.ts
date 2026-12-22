@@ -29,7 +29,8 @@ export async function saveAvailability(formData: FormData) {
   if (!parsed.success) fail(parsed.error.issues[0]?.message ?? "Check the times");
   const kind = parseAvailabilityKind(parsed.data.kind);
   if (!kind) fail("Choose available or unavailable");
-  const interval = shiftInterval(parsed.data.date, parsed.data.start, parsed.data.end);
+  const { data: agency } = await session.supabase.from("agencies").select("timezone").eq("id", session.membership.agency_id).maybeSingle();
+  const interval = shiftInterval(parsed.data.date, parsed.data.start, parsed.data.end, new Date(), agency?.timezone || "Europe/London");
   if (!interval.ok) fail(interval.error);
   const { error } = await session.supabase.from("availability").insert({
     agency_id: session.membership.agency_id,

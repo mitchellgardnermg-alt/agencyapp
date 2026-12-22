@@ -70,17 +70,17 @@ export async function loadCreatorDirectory(): Promise<{ error: string | null; ag
   return { error: null, agencies: rows };
 }
 
-type AgencyBrand = { id: number; name: string; brandColor: string | null; logoUrl: string | null };
+type AgencyBrand = { id: number; name: string; brandColor: string | null; logoUrl: string | null; timeZone: string };
 
 async function agencyBrand(admin: Admin, agencyId: number): Promise<AgencyBrand | null> {
-  const { data } = await must(admin.from("agencies").select("id, name, display_name, brand_color, logo_path").eq("id", agencyId).maybeSingle());
+  const { data } = await must(admin.from("agencies").select("id, name, display_name, brand_color, logo_path, timezone").eq("id", agencyId).maybeSingle());
   if (!data) return null;
   let logoUrl: string | null = null;
   if (data.logo_path) {
     const signed = await admin.storage.from("agency-logos").createSignedUrl(data.logo_path, 60 * 60);
     logoUrl = signed.data?.signedUrl ?? null;
   }
-  return { id: Number(data.id), name: data.display_name || data.name, brandColor: data.brand_color, logoUrl };
+  return { id: Number(data.id), name: data.display_name || data.name, brandColor: data.brand_color, logoUrl, timeZone: data.timezone || "Europe/London" };
 }
 
 export type WorkerFrame = {
@@ -90,6 +90,7 @@ export type WorkerFrame = {
   agencyName: string;
   brandColor: string | null;
   logoUrl: string | null;
+  timeZone: string;
 };
 
 export const openWorkerFrame = cache(async (rawId: string): Promise<{ status: "missing" } | { status: "blocked"; message: string } | { status: "ok"; worker: WorkerFrame }> => {
@@ -106,7 +107,7 @@ export const openWorkerFrame = cache(async (rawId: string): Promise<{ status: "m
   if (!agency) return { status: "missing" };
   return {
     status: "ok",
-    worker: { id: Number(worker.id), name: worker.display_name, status: worker.status, agencyName: agency.name, brandColor: agency.brandColor, logoUrl: agency.logoUrl },
+    worker: { id: Number(worker.id), name: worker.display_name, status: worker.status, agencyName: agency.name, brandColor: agency.brandColor, logoUrl: agency.logoUrl, timeZone: agency.timeZone },
   };
 });
 
@@ -117,6 +118,7 @@ export type ClientFrame = {
   agencyName: string;
   brandColor: string | null;
   logoUrl: string | null;
+  timeZone: string;
 };
 
 export const openClientFrame = cache(async (rawId: string): Promise<{ status: "missing" } | { status: "blocked"; message: string } | { status: "ok"; client: ClientFrame }> => {
@@ -133,7 +135,7 @@ export const openClientFrame = cache(async (rawId: string): Promise<{ status: "m
   if (!agency) return { status: "missing" };
   return {
     status: "ok",
-    client: { id: Number(client.id), name: client.company_name, status: client.status, agencyName: agency.name, brandColor: agency.brandColor, logoUrl: agency.logoUrl },
+    client: { id: Number(client.id), name: client.company_name, status: client.status, agencyName: agency.name, brandColor: agency.brandColor, logoUrl: agency.logoUrl, timeZone: agency.timeZone },
   };
 });
 
