@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { homeForRole } from "@/lib/paths";
-import { isPlatformAdmin, positiveId } from "@/lib/platform/creator";
+import { isCreatorTestAccount, isPlatformAdmin, positiveId } from "@/lib/platform/creator";
 import { requireUser } from "@/lib/session";
 import { createServiceClient } from "@/lib/supabase/service";
 import { must } from "@/lib/errors";
@@ -49,19 +49,19 @@ export async function loadCreatorDirectory(): Promise<{ error: string | null; ag
   if (auditError) return { error: auditError, agencies: [] };
   const [agencies, workers, clients] = await Promise.all([
     must(admin.from("agencies").select("id, name, display_name").order("name")),
-    must(admin.from("workers").select("id, display_name, status, agency_id").order("display_name")),
-    must(admin.from("clients").select("id, company_name, status, agency_id").order("company_name")),
+    must(admin.from("workers").select("id, display_name, email, status, agency_id").order("display_name")),
+    must(admin.from("clients").select("id, company_name, email, status, agency_id").order("company_name")),
   ]);
   if (agencies.error || workers.error || clients.error) return { error: "The directory could not be read.", agencies: [] };
   const rows = (agencies.data ?? []).map((agency) => ({
     id: Number(agency.id),
     name: agency.display_name || agency.name,
-    workers: (workers.data ?? []).filter((worker) => worker.agency_id === agency.id).map((worker) => ({
+    workers: (workers.data ?? []).filter((worker) => worker.agency_id === agency.id && isCreatorTestAccount(worker.email)).map((worker) => ({
       id: Number(worker.id),
       name: worker.display_name,
       status: worker.status,
     })),
-    clients: (clients.data ?? []).filter((client) => client.agency_id === agency.id).map((client) => ({
+    clients: (clients.data ?? []).filter((client) => client.agency_id === agency.id && isCreatorTestAccount(client.email)).map((client) => ({
       id: Number(client.id),
       name: client.company_name,
       status: client.status,
@@ -99,8 +99,8 @@ export const openWorkerFrame = cache(async (rawId: string): Promise<{ status: "m
   if (!id) return { status: "missing" };
   const admin = service();
   if (!admin) return { status: "blocked", message: CONFIG_FAILURE };
-  const { data: worker } = await must(admin.from("workers").select("id, display_name, status, agency_id").eq("id", id).maybeSingle());
-  if (!worker) return { status: "missing" };
+  const { data: worker } = await must(admin.from("workers").select("id, display_name, email, status, agency_id").eq("id", id).maybeSingle());
+  if (!worker || !isCreatorTestAccount(worker.email)) return { status: "missing" };
   const auditError = await recordView(admin, session.user.id, Number(worker.agency_id), "worker", String(worker.id), "worker");
   if (auditError) return { status: "blocked", message: auditError };
   const agency = await agencyBrand(admin, Number(worker.agency_id));
@@ -127,8 +127,8 @@ export const openClientFrame = cache(async (rawId: string): Promise<{ status: "m
   if (!id) return { status: "missing" };
   const admin = service();
   if (!admin) return { status: "blocked", message: CONFIG_FAILURE };
-  const { data: client } = await must(admin.from("clients").select("id, company_name, status, agency_id").eq("id", id).maybeSingle());
-  if (!client) return { status: "missing" };
+  const { data: client } = await must(admin.from("clients").select("id, company_name, email, status, agency_id").eq("id", id).maybeSingle());
+  if (!client || !isCreatorTestAccount(client.email)) return { status: "missing" };
   const auditError = await recordView(admin, session.user.id, Number(client.agency_id), "client", String(client.id), "client");
   if (auditError) return { status: "blocked", message: auditError };
   const agency = await agencyBrand(admin, Number(client.agency_id));
@@ -419,4 +419,39 @@ export async function clientInvoices(clientId: number): Promise<PreviewInvoice[]
     vat: Number(invoice.vat_amount),
     total: Number(invoice.total),
   }));
+}
+
+export type ClientProfile = {
+  name: string;
+  contact: string | null;
+  email: string | null;
+  phone: string | null;
+  status: string;
+  venues: { id: number; name: string; address: string | null }[];
+};
+
+export async function clientProfile(clientId: number): Promise<ClientProfile | null> {
+  await requireCreator();
+  const admin = service();
+  if (!admin) return null;
+  const [{ data: client }, { data: venues }] = await Promise.all([
+    must(admin.from("clients").select("company_name, main_contact_name, email, phone, status").eq("id", clientId).maybeSingle()),
+    must(admin.from("venues").select("id, name, address").eq("client_id", clientId).order("name")),
+  ]);
+  if (!client || !isCreatorTestAccount(client.email)) return null;
+  return {
+    name: client.company_name,
+    contact: client.main_contact_name,
+    email: client.email,
+    phone: client.phone,
+    status: client.status,
+    venues: (venues ?? []).map((venue) => ({ id: Number(venue.id), name: venue.name, address: addressLine(venue.address) })),
+  };
+}
+
+function addressLine(value: unknown): string | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const address = value as Record<string, unknown>;
+  const parts = [address.line1, address.city, address.postcode].filter((part): part is string => typeof part === "string" && part.trim().length > 0);
+  return parts.length ? parts.join(", ") : null;
 }

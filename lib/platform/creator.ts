@@ -19,3 +19,13 @@ export function positiveId(value: string): number | null {
   const id = Number(value);
   return Number.isSafeInteger(id) ? id : null;
 }
+
+export function isCreatorTestAccount(email: string | null | undefined): boolean {
+  if (!email) return false;
+  const normalised = email.trim().toLowerCase();
+  const at = normalised.lastIndexOf("@");
+  if (at <= 0) return false;
+  const local = normalised.slice(0, at);
+  const domain = normalised.slice(at + 1);
+  return domain.endsWith(".test") || /\+(worker|client|test)(?:[.+-]|$)/.test(local);
+}

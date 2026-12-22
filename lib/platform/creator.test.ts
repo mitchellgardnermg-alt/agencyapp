@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isPlatformAdmin, platformAdminEmails, positiveId } from "./creator";
+import { isCreatorTestAccount, isPlatformAdmin, platformAdminEmails, positiveId } from "./creator";
 
 const MITCHELL = "mitchellgardnermg@gmail.com";
 
@@ -35,5 +35,14 @@ describe("platform admin allowlist", () => {
     expect(positiveId("1.5")).toBeNull();
     expect(positiveId("1e2")).toBeNull();
     expect(positiveId("12/../1")).toBeNull();
+  });
+
+  it("recognises explicit test identities without matching ordinary accounts", () => {
+    expect(isCreatorTestAccount("mitchellgardnermg+worker@gmail.com")).toBe(true);
+    expect(isCreatorTestAccount("mitchellgardnermg+client@gmail.com")).toBe(true);
+    expect(isCreatorTestAccount("worker@shiftpilot.test")).toBe(true);
+    expect(isCreatorTestAccount("real-client@example.com")).toBe(false);
+    expect(isCreatorTestAccount("worker@gmail.com")).toBe(false);
+    expect(isCreatorTestAccount(null)).toBe(false);
   });
 });
