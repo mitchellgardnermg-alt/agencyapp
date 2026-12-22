@@ -19,7 +19,7 @@ export default async function WorkerPreviewEarnings({ params }: { params: Promis
         {rows.length === 0 && <p>No timesheets yet.</p>}
         {rows.map((row) => (
           <div className="invoice" key={row.id}>
-            <div className="grow"><b>{row.client} · {row.venue}</b><span>{formatWhen(row.startsAt)}</span></div>
+            <div className="grow"><b>{row.client} · {row.venue}</b><span>{formatWhen(row.startsAt, frame.worker.timeZone)}</span></div>
             <strong>{payForMinutes(row.payableMinutes, row.payRate)}</strong>
             <span className="pill">{labelStatus(row.status)}</span>
           </div>

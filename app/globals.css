@@ -16,7 +16,9 @@ label.matchrow input { width: auto; height: auto; }
 .form select { height: 42px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; font: inherit; background: #fff; }
 .approve-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .approve-actions input { height: 38px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; }
-.intro a.primary, .intro a.secondary, .cardhead a { text-decoration: none; }
+.intro a.primary, .intro a.secondary, .cardhead a { text-decoration: none; white-space: nowrap; flex: 0 0 auto; }
+.cardhead { gap: 12px; }
+.cardhead > a { white-space: nowrap; }
 .bottomnav a { border: 0; background: #fff; color: #6e7888; font-size: 11px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none; min-width: 64px; min-height: 48px; }
 .bottomnav a.active { color: var(--blue); font-weight: 750; }
 .bottomnav a svg { width: 18px; height: 18px; }
@@ -137,6 +139,10 @@ label.matchrow input { width: auto; height: auto; }
   .bookingcards, .recordcards { display: grid; }
   .intro { flex-wrap: wrap; gap: 12px; }
   .intro .secondary, .intro .mark-all { display: inline-flex; }
+  .coverrow { flex-wrap: wrap; }
+  .coverrow .pill { order: -1; }
+  .clientrow { flex-wrap: wrap; }
+  .cardhead { flex-wrap: wrap; }
   .intro.notifhead form { width: 100%; }
   .intro.notifhead .mark-all { width: auto; }
 }
@@ -146,6 +152,8 @@ label.matchrow input { width: auto; height: auto; }
 .completeness p { margin: 0; color: var(--muted); }
 .photobox { display: flex; gap: 16px; align-items: flex-start; }
 .photobox img, .photobox .avatar { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; background: #e5eeff; color: #2865e8; display: grid; place-items: center; font-style: normal; font-weight: 800; font-size: 28px; flex: 0 0 auto; }
+.logobox img, .logobox .avatar { width: 88px; height: 88px; border-radius: 12px; object-fit: contain; background: #f8fafc; border: 1px solid var(--line); }
+.logolabel { margin: 0 0 4px; color: var(--muted); font-size: 12px; font-weight: 750; letter-spacing: .04em; text-transform: uppercase; }
 .photoactions { display: grid; gap: 10px; margin-top: 8px; }
 .profilehead { display: flex; gap: 14px; align-items: center; }
 .profilehead img, .profilehead i { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; background: #e5eeff; color: #2865e8; display: grid; place-items: center; font-style: normal; font-weight: 800; font-size: 24px; flex: 0 0 auto; }
@@ -155,8 +163,24 @@ label.matchrow input { width: auto; height: auto; }
 .nameline img, .face { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; flex: 0 0 auto; }
 .nameline span { display: block; }
 .personline { display: flex; align-items: center; gap: 10px; }
-.checkline { display: flex; flex-direction: row; align-items: center; gap: 8px; }
-.checkline input { width: auto; height: auto; }
+.checkline { display: flex; flex-direction: row; align-items: flex-start; gap: 8px; }
+.checkline input { width: auto; height: auto; margin-top: 3px; flex: 0 0 auto; }
+.checkline span { font-weight: 700; line-height: 1.35; }
+.profilenav { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+.profilenav a { min-height: 38px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: inherit; text-decoration: none; font-weight: 700; }
+.profilesection { margin-bottom: 16px; }
+.profilesection summary { cursor: pointer; font-weight: 750; }
+.profilesection[open] summary { margin-bottom: 10px; }
+.earlierdocs { margin-top: 10px; }
+.earlierdocs summary { cursor: pointer; color: var(--muted); }
+.doc.muted { opacity: .72; }
+.bookingfilters { margin: 0 0 16px; width: fit-content; }
+.bookingfilters a { border: 0; background: transparent; padding: 8px 10px; border-radius: 7px; color: var(--muted); text-decoration: none; }
+.bookingfilters a.on { background: #fff; color: var(--ink); font-weight: 700; box-shadow: 0 1px 4px #17203318; }
+.pager { display: flex; align-items: center; gap: 12px; margin: 16px 0; }
+.pager a { text-decoration: none; }
+.coverrow { align-items: flex-start; }
+.assignedworker .pill { margin-top: 6px; }
 @media (max-width: 760px) {
   .form .modalfoot, .photoactions { display: grid; }
   .form .modalfoot button, .photoactions button { width: 100%; }

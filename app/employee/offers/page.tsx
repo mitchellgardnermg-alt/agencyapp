@@ -1,5 +1,6 @@
 import { applyToBooking, respondToOffer } from "@/app/employee/actions";
 import { Flash } from "@/components/flash";
+import { loadAgencyTimeZone } from "@/lib/agency-timezone";
 import { friendlyError } from "@/lib/errors";
 import { formatPounds, formatWhen, labelStatus } from "@/lib/format";
 import { requireRole } from "@/lib/session";
@@ -32,9 +33,10 @@ const openShiftSchema = z.object({
 export default async function OffersPage({ searchParams }: { searchParams: Promise<{ error?: string; notice?: string }> }) {
   const params = await searchParams;
   const session = await requireRole(["worker"]);
-  const [{ data, error }, { data: openData, error: openError }] = await Promise.all([
+  const [{ data, error }, { data: openData, error: openError }, timeZone] = await Promise.all([
     session.supabase.rpc("get_my_shift_offers"),
     session.supabase.rpc("list_open_shifts_for_worker"),
+    loadAgencyTimeZone(session.supabase, session.membership.agency_id),
   ]);
   const offers = z.array(offerSchema).safeParse(data ?? []);
   const openShifts = z.array(openShiftSchema).safeParse(openData ?? []);
@@ -49,7 +51,7 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
       <div className="intro">
         <div>
           <h2>Offers</h2>
-          <p>Accept an offer before the timer runs out, or apply for an open shift you are eligible for. The agency can accept or decline an application.</p>
+          <p>Accept an offer before the timer runs out, or apply for an open shift you are eligible for. The agency can accept or decline an application. Times use {timeZone}.</p>
         </div>
       </div>
       <div className="card">
@@ -60,7 +62,7 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
           <div className="approve" key={shift.bookingId}>
             <div className="grow">
               <b>{shift.client} · {shift.role}</b>
-              <span>{shift.venue} · {formatWhen(shift.startsAt)} – {formatWhen(shift.endsAt)} · {formatPounds(shift.payRate)}/hr · {shift.openPlaces} open</span>
+              <span>{shift.venue} · {formatWhen(shift.startsAt, timeZone)} – {formatWhen(shift.endsAt, timeZone)} · {formatPounds(shift.payRate)}/hr · {shift.openPlaces} open</span>
             </div>
             {shift.applicationStatus === "pending" ? (
               <span className="pill">Applied</span>
@@ -80,7 +82,7 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
           <div className="approve" key={offer.id}>
             <div className="grow">
               <b>{offer.client} · {offer.role}</b>
-              <span>{offer.venue} · {formatWhen(offer.startsAt)} – {formatWhen(offer.endsAt)} · {formatPounds(offer.payRate)}/hr</span>
+              <span>{offer.venue} · {formatWhen(offer.startsAt, timeZone)} – {formatWhen(offer.endsAt, timeZone)} · {formatPounds(offer.payRate)}/hr</span>
             </div>
             {offer.status === "pending" ? (
               <form action={respondToOffer} className="approve-actions">
@@ -89,7 +91,7 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
                 <button className="primary" name="decision" value="accept" type="submit">Accept</button>
               </form>
             ) : <span className="pill">{labelStatus(offer.status)}</span>}
-            {offer.status === "pending" && offer.expiresAt && <span>Expires {formatWhen(offer.expiresAt)}</span>}
+            {offer.status === "pending" && offer.expiresAt && <span>Expires {formatWhen(offer.expiresAt, timeZone)}</span>}
           </div>
         ))}
       </div>

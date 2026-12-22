@@ -17,7 +17,7 @@ export default async function ClientPreviewBookings({ params }: { params: Promis
           <div className="clientrow" key={booking.id}>
             <div className="grow">
               <b>{booking.role} · {booking.venue}</b>
-              <span>{formatWhen(booking.startsAt)} – {formatWhen(booking.endsAt)} · {booking.workers.join(", ") || "Nobody assigned yet"}</span>
+              <span>{formatWhen(booking.startsAt, frame.client.timeZone)} – {formatWhen(booking.endsAt, frame.client.timeZone)} · {booking.workers.join(", ") || "Nobody assigned yet"}</span>
             </div>
             <strong>{formatPounds(booking.chargeRate)}/hr</strong>
             <span className="pill">{labelStatus(booking.status)}</span>

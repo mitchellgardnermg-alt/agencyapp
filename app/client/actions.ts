@@ -58,12 +58,12 @@ export async function updateClientProfile(_state: ProfileActionState, formData: 
   let { error } = await session.supabase.rpc("update_own_client_profile", {
     ...contact,
     p_company: parsed.data.company,
-    p_line1: addresses.address.line1,
-    p_city: addresses.address.city,
-    p_postcode: addresses.address.postcode,
-    p_billing_line1: addresses.billing.line1,
-    p_billing_city: addresses.billing.city,
-    p_billing_postcode: addresses.billing.postcode,
+    p_line1: addresses.address.line1 ?? null,
+    p_city: addresses.address.city ?? null,
+    p_postcode: addresses.address.postcode ?? null,
+    p_billing_line1: addresses.billing.line1 ?? null,
+    p_billing_city: addresses.billing.city ?? null,
+    p_billing_postcode: addresses.billing.postcode ?? null,
   });
   let savedEarlierFields = false;
   if (error && missingDatabaseChange(error)) {

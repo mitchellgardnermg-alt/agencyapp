@@ -1,6 +1,6 @@
 import { documentExpiryState } from "@/lib/domain/assignment";
 import { documentLabel } from "@/lib/domain/qualifications";
-import { londonToday } from "@/lib/dates";
+import { zonedToday } from "@/lib/dates";
 import { formatDate, labelStatus } from "@/lib/format";
 import { openWorkerFrame, workerProfile } from "@/lib/platform/preview";
 
@@ -12,7 +12,7 @@ export default async function WorkerPreviewProfile({ params }: { params: Promise
   if (frame.status !== "ok") return null;
   const profile = await workerProfile(frame.worker.id);
   if (!profile) return <p className="form-error">This worker record could not be read.</p>;
-  const today = londonToday();
+  const today = zonedToday(frame.worker.timeZone);
   return (
     <>
       <div className="intro"><div><h2>{profile.name}</h2><p>{profile.email}{profile.phone ? ` · ${profile.phone}` : ""}</p></div></div>

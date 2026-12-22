@@ -5,6 +5,19 @@ const AVATAR_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "w
 
 const optionalText = (max: number) => z.string().trim().max(max).optional().default("");
 
+const PHONE_MESSAGE = "Enter a phone number using digits, spaces, +, - or brackets";
+
+export function isPhoneNumber(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  if (trimmed.length > 30) return false;
+  if (!/^[0-9 +()\-]+$/.test(trimmed)) return false;
+  const digits = trimmed.replace(/\D/g, "");
+  return digits.length >= 7 && digits.length <= 15;
+}
+
+const phoneField = optionalText(30).refine(isPhoneNumber, PHONE_MESSAGE);
+
 function adultDateOfBirth(value: string) {
   if (!value) return true;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -18,12 +31,12 @@ function adultDateOfBirth(value: string) {
 
 export const workerProfileSchema = z.object({
   name: z.string().trim().min(2, "Enter your full name").max(120, "Name is too long"),
-  phone: optionalText(30),
+  phone: phoneField,
   line1: optionalText(160),
   city: optionalText(80),
   postcode: optionalText(12),
   emergencyName: optionalText(120),
-  emergencyPhone: optionalText(30),
+  emergencyPhone: phoneField,
   emergencyRelationship: optionalText(80),
   areas: z.string().trim().max(400).optional().default(""),
   maxTravel: z.string().trim().optional().default("").refine(
@@ -38,7 +51,7 @@ const emailField = z.string().trim().max(160).transform((value) => value.toLower
 export const clientProfileSchema = z.object({
   company: z.string().trim().min(2, "Enter the company name").max(160, "Company name is too long"),
   contact: z.string().trim().min(2, "Enter a contact name").max(120, "Contact name is too long"),
-  phone: optionalText(30),
+  phone: phoneField,
   email: emailField.refine((value) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value), "Enter a valid email address"),
   line1: optionalText(160),
   city: optionalText(80),
@@ -52,7 +65,7 @@ export const clientProfileSchema = z.object({
 export const agencyProfileSchema = z.object({
   legalName: z.string().trim().min(2, "Enter the legal name").max(120, "Name is too long"),
   displayName: z.string().trim().min(2, "Enter the name workers and clients see").max(80, "Name is too long"),
-  phone: optionalText(30),
+  phone: phoneField,
   email: emailField.refine((value) => value === "" || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value), "Enter a valid email address"),
   address: z.string().trim().max(240).optional().default(""),
   vatNumber: optionalText(40),
@@ -64,18 +77,27 @@ export type WorkerProfileInput = z.infer<typeof workerProfileSchema>;
 export type ClientProfileInput = z.infer<typeof clientProfileSchema>;
 export type AgencyProfileInput = z.infer<typeof agencyProfileSchema>;
 
-export type PostalAddress = { line1: string | null; city: string | null; postcode: string | null };
+export type PostalAddress = { line1?: string | null; city?: string | null; postcode?: string | null };
+export type EmergencyContact = { name?: string | null; phone?: string | null; relationship?: string | null };
 
-export function workerAddress(input: WorkerProfileInput): PostalAddress {
-  return postal(input.line1, input.city, input.postcode);
+export function compactPostal(line1: string, city: string, postcode: string): PostalAddress {
+  const next = postal(line1, city, postcode);
+  if (!next.line1 && !next.city && !next.postcode) return {};
+  return next;
 }
 
-export function workerEmergency(input: WorkerProfileInput) {
-  return {
+export function workerAddress(input: WorkerProfileInput): PostalAddress {
+  return compactPostal(input.line1, input.city, input.postcode);
+}
+
+export function workerEmergency(input: WorkerProfileInput): EmergencyContact {
+  const next = {
     name: input.emergencyName || null,
     phone: input.emergencyPhone || null,
     relationship: input.emergencyRelationship || null,
   };
+  if (!next.name && !next.phone && !next.relationship) return {};
+  return next;
 }
 
 export function preferredAreas(input: WorkerProfileInput) {
@@ -93,8 +115,8 @@ export function preferredAreas(input: WorkerProfileInput) {
 }
 
 export function clientAddresses(input: ClientProfileInput) {
-  const address = postal(input.line1, input.city, input.postcode);
-  const billing = input.billingSame === "on" ? address : postal(input.billingLine1, input.billingCity, input.billingPostcode);
+  const address = compactPostal(input.line1, input.city, input.postcode);
+  const billing = input.billingSame === "on" ? address : compactPostal(input.billingLine1, input.billingCity, input.billingPostcode);
   return { address, billing };
 }
 

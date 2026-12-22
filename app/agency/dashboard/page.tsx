@@ -5,9 +5,11 @@ import { isStillToFill } from "@/lib/domain/open-cover";
 import { documentLabel } from "@/lib/domain/qualifications";
 import { formatDate, formatWhen, labelStatus } from "@/lib/format";
 import { one } from "@/lib/rows";
+import { recordNoShow } from "@/app/agency/actions";
 import { loadMissedCheckIns } from "@/lib/agency/missed-checkins";
+import { loadNoShowsToRecord } from "@/lib/agency/no-shows";
 import { dispatchOperationalNotices } from "@/lib/notify/dispatch";
-import { requireRole, STAFF_ROLES } from "@/lib/session";
+import { requireRole, SCHEDULER_ROLES, STAFF_ROLES } from "@/lib/session";
 import { must } from "@/lib/errors";
 
 export default async function DashboardPage() {
@@ -19,14 +21,15 @@ export default async function DashboardPage() {
   const today = zonedToday(timeZone, now);
   const start = zonedWallTimeToUtc(today, "00:00", timeZone).toISOString();
   const end = zonedWallTimeToUtc(addDays(today, 1), "00:00", timeZone).toISOString();
-  const [todayBookings, openPositions, clockedIn, waiting, expiring, upcoming, missed] = await Promise.all([
-    must(session.supabase.from("bookings").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).gte("starts_at", start).lt("starts_at", end).neq("status", "cancelled")),
+  const [todayBookings, openPositions, clockedIn, waiting, expiring, upcoming, missed, noShows] = await Promise.all([
+    must(session.supabase.from("bookings").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).lt("starts_at", end).gt("ends_at", start).neq("status", "cancelled")),
     must(session.supabase.from("shift_positions").select("status, bookings(ends_at, status)").eq("agency_id", agencyId).in("status", ["open", "offered"])),
     must(session.supabase.from("attendance_records").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).eq("status", "clocked_in")),
     must(session.supabase.from("timesheets").select("id", { count: "exact", head: true }).eq("agency_id", agencyId).in("status", ["worker_submitted", "client_approved", "client_disputed"])),
     must(session.supabase.from("worker_documents").select("id, document_type, expires_on, workers(display_name)").eq("agency_id", agencyId).eq("status", "verified").not("expires_on", "is", null).lte("expires_on", addDays(today, 30)).order("expires_on")),
     must(session.supabase.from("bookings").select("id, starts_at, ends_at, status, workers_required, clients(company_name), venues(name), job_roles(name), shift_positions(status)").eq("agency_id", agencyId).gte("ends_at", now.toISOString()).neq("status", "cancelled").order("starts_at").limit(6)),
     loadMissedCheckIns(session.supabase, agencyId, now),
+    loadNoShowsToRecord(session.supabase, agencyId, now),
   ]);
 
   const noticeError = await dispatchOperationalNotices(session.supabase, agencyId).catch(() => "Notices could not be sent");
@@ -40,7 +43,7 @@ export default async function DashboardPage() {
   }).length;
 
   const metrics = [
-    { label: "Shifts today", value: String(todayBookings.count ?? 0), note: `Starting in ${timeZone} today` },
+    { label: "Shifts today", value: String(todayBookings.count ?? 0), note: `Overlapping today in ${timeZone}` },
     { label: "Open positions", value: String(stillToFill), note: "Still to fill on shifts that have not ended" },
     { label: "On shift now", value: String(clockedIn.count ?? 0), note: "Clocked in" },
     { label: "Hours to review", value: String(waiting.count ?? 0), note: "Submitted, disputed or ready to lock" },
@@ -72,6 +75,28 @@ export default async function DashboardPage() {
                 <span>{row.clientName} · {row.venueName} · {formatWhen(row.startsAt, timeZone)}</span>
               </div>
               <span className="pill red">Not clocked in</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {noShows.length > 0 && (
+        <div className="card missed">
+          <div className="cardhead"><div><h3>No-shows to record</h3><p>Ended shifts where the assigned worker never clocked in</p></div></div>
+          {noShows.map((row) => (
+            <div className="alert" key={row.positionId}>
+              <div className="grow">
+                <b><Link href={`/agency/bookings/${row.bookingId}#position-${row.positionId}`}>{row.workerName}</Link></b>
+                <span>{row.clientName} · {row.venueName} · {formatWhen(row.startsAt, timeZone)}</span>
+              </div>
+              {(SCHEDULER_ROLES as readonly string[]).includes(session.membership.role) ? (
+                <form action={recordNoShow}>
+                  <input type="hidden" name="positionId" value={row.positionId} />
+                  <input type="hidden" name="bookingId" value={row.bookingId} />
+                  <button className="rowbtn" type="submit">Record no-show</button>
+                </form>
+              ) : (
+                <span className="pill red">No clock-in</span>
+              )}
             </div>
           ))}
         </div>

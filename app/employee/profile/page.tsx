@@ -4,7 +4,8 @@ import { DocumentForm } from "@/components/document-form";
 import { FieldError, ProfileForm, SaveButton } from "@/components/profile-form";
 import { DocumentRows, QualificationList } from "@/components/qualification-list";
 import { Flash } from "@/components/flash";
-import { londonToday } from "@/lib/dates";
+import { loadAgencyTimeZone } from "@/lib/agency-timezone";
+import { zonedToday } from "@/lib/dates";
 import { textField, workerCompleteness } from "@/lib/domain/profile";
 import { isQualification } from "@/lib/domain/qualifications";
 import { labelStatus } from "@/lib/format";
@@ -26,7 +27,8 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
     must(session.supabase.from("profiles").select("avatar_path").eq("id", session.user.id).maybeSingle()),
     must(session.supabase.from("worker_documents").select("id, document_type, status, expires_on, checked_on").eq("worker_id", workerId).order("created_at", { ascending: false })),
   ]);
-  const today = londonToday();
+  const timeZone = await loadAgencyTimeZone(session.supabase, session.membership.agency_id);
+  const today = zonedToday(timeZone);
   const rows = documents ?? [];
   const photoUrl = await signedAvatarUrl(session.supabase, profile?.avatar_path);
   const hasRightToWork = rows.some((document) => document.document_type === "right_to_work" && document.status !== "rejected");
@@ -122,16 +124,23 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
         </label>
         <div className="modalfoot wide2"><SaveButton>Save details</SaveButton></div>
       </ProfileForm>
-      <QualificationList documents={rows} today={today} />
-      <DocumentForm workerId={workerId} focus="qualifications" />
-      <div className="card">
-        <h3>Right to work</h3>
-        <p>Right to work is {labelStatus(worker?.right_to_work_status ?? "pending")}. You can submit evidence here. The agency verifies it, and it is kept for your employment and for two years after you leave.</p>
-        <DocumentRows documents={rows.filter((document) => !isQualification(document.document_type))} today={today} />
+      <nav className="profilenav" aria-label="Profile sections">
+        <a href="#qualifications">Qualifications</a>
+        <a href="#right-to-work">Right to work · {labelStatus(worker?.right_to_work_status ?? "pending")}</a>
+        <a href="#privacy">Privacy</a>
+      </nav>
+      <div id="qualifications">
+        <QualificationList documents={rows} today={today} />
+        <DocumentForm workerId={workerId} focus="qualifications" />
       </div>
-      <DocumentForm workerId={workerId} focus="compliance" />
-      <div className="card">
-        <h3>Your data</h3>
+      <details className="card profilesection" id="right-to-work" open={worker?.right_to_work_status !== "verified"}>
+        <summary>Right to work · {labelStatus(worker?.right_to_work_status ?? "pending")}</summary>
+        <p>You can submit evidence here. The agency verifies it, and it is kept for your employment and for two years after you leave.</p>
+        <DocumentRows documents={rows.filter((document) => !isQualification(document.document_type))} today={today} />
+        <DocumentForm workerId={workerId} focus="compliance" />
+      </details>
+      <details className="card profilesection" id="privacy">
+        <summary>Your data and privacy</summary>
         <p>You can download a copy of the details this agency holds, or ask them to anonymise your record. Right-to-work evidence is kept for your employment and for two years after you leave.</p>
         <form action="/api/privacy/export" method="post"><button className="secondary" type="submit">Download my data</button></form>
         <form action={requestErasure} className="form">
@@ -139,7 +148,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
           <div className="modalfoot wide2"><button className="secondary" type="submit">Request deletion</button></div>
         </form>
         <p><a href="/privacy">Privacy notice</a></p>
-      </div>
+      </details>
     </>
   );
 }

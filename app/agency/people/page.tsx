@@ -27,7 +27,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
         <form action={createWorker} className="card form">
           <label>Name<input name="name" required placeholder="Jamie Patel" /></label>
           <label>Email<input name="email" type="email" required /></label>
-          <label>Phone<input name="phone" /></label>
+          <label>Phone<input name="phone" maxLength={30} inputMode="tel" autoComplete="tel" /></label>
           <label>Location<input name="location" placeholder="Southwark" /></label>
           <label>Role
             <select name="roleId" required>

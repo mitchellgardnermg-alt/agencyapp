@@ -15,7 +15,7 @@ export default async function WorkerPreviewSchedule({ params }: { params: Promis
         {shifts.length === 0 && <p>No assigned shifts yet.</p>}
         {shifts.map((shift) => (
           <div className="clientrow" key={shift.positionId}>
-            <div className="grow"><b>{shift.client} · {shift.roleName}</b><span>{shift.venue} · {formatWhen(shift.startsAt)}</span></div>
+            <div className="grow"><b>{shift.client} · {shift.roleName}</b><span>{shift.venue} · {formatWhen(shift.startsAt, frame.worker.timeZone)}</span></div>
             <span className="pill">{labelStatus(shift.attendanceStatus)}</span>
           </div>
         ))}

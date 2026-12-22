@@ -17,7 +17,7 @@ export default async function ClientPreviewTimesheets({ params }: { params: Prom
           <div className="approve" key={row.id}>
             <div className="grow">
               <b>{row.worker}</b>
-              <span>{row.venue} · {formatWhen(row.startsAt)} · {row.payableMinutes} payable minutes</span>
+              <span>{row.venue} · {formatWhen(row.startsAt, frame.client.timeZone)} · {row.payableMinutes} payable minutes</span>
             </div>
             <strong>{payForMinutes(row.payableMinutes, row.chargeRate)}</strong>
             <span className="pill">{labelStatus(row.status)}</span>

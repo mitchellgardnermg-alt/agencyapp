@@ -732,6 +732,26 @@ async function main() {
     [String(workerId)],
   );
   if (profileAudit.rowCount !== 1) throw new Error("Worker profile edit was not audited");
+  await expectRaise(
+    () => asUser(workerUserId, () => client.query(
+      `select public.update_own_worker_profile('Sam Worker', 'not a phone!!', '1 High Street', 'London', 'SW1A 1AA', 'Alex Worker', '07222222222', 'Partner', 'Southwark, City', '25', '1990-05-01')`,
+    )),
+    "Enter a phone number using digits, spaces, +, - or brackets",
+  );
+  await become(workerUserId);
+  await client.query(
+    `select public.update_own_worker_profile('Sam Worker', '07111111111', '', '', '', '', '', '', 'Southwark, City', '25', '1990-05-01')`,
+  );
+  await client.query("reset role");
+  const clearedProfile = (await client.query(`select address, emergency_contact from public.workers where id = $1`, [workerId])).rows[0];
+  if (JSON.stringify(clearedProfile.address) !== "{}" || JSON.stringify(clearedProfile.emergency_contact) !== "{}") {
+    throw new Error(`Cleared profile JSON was not empty (${JSON.stringify(clearedProfile)})`);
+  }
+  await become(workerUserId);
+  await client.query(
+    `select public.update_own_worker_profile('Sam Worker', '07111111111', '1 High Street', 'London', 'sw1a 1aa', 'Alex Worker', '07222222222', 'Partner', 'Southwark, City, southwark', '25', '1990-05-01')`,
+  );
+  await client.query("reset role");
   await become(workerUserId);
   await client.query(
     `select public.update_own_worker_profile('Sam Worker', '07111111111', '1 High Street', 'London', 'SW1A 1AA', 'Alex Worker', '07222222222')`,
@@ -786,6 +806,11 @@ async function main() {
      values ($1, $2, 'personal_licence', 'pending', $3) returning id`,
     [agencyId, workerId, `${agencyId}/${workerId}/licence.pdf`],
   )).rows[0].id;
+  const licenceAudit = await client.query(
+    `select action from public.audit_logs where entity_type = 'worker_document' and entity_id = $1 and action = 'document_submitted'`,
+    [String(licenceId)],
+  );
+  if (licenceAudit.rowCount !== 1) throw new Error("Qualification upload was not audited");
   await expectRaise(
     () => asUser(ownerId, () => client.query(`select public.verify_worker_document($1, 'approve')`, [licenceId])),
     "This certificate needs a file and an expiry date",
@@ -820,6 +845,12 @@ async function main() {
   }
   const agencyAudit = await client.query(`select action from public.audit_logs where entity_type = 'agency' and entity_id = $1 and action = 'profile_updated'`, [String(agencyId)]);
   if (agencyAudit.rowCount !== 1) throw new Error("Agency profile edit was not audited");
+  await expectRaise(
+    () => asUser(ownerId, () => client.query(
+      `select public.update_own_agency_profile('Harbour Hospitality', 'Harbour Hospitality', 'not a phone!!', 'Hello@Harbour.example', '1 Harbour Road', 'GB123456789', null, false)`,
+    )),
+    "Enter a phone number using digits, spaces, +, - or brackets",
+  );
 
   await become(clientUserId);
   await client.query(
@@ -840,6 +871,26 @@ async function main() {
     [String(clientId)],
   );
   if (clientAudit.rowCount !== 1) throw new Error("Client profile edit was not audited");
+  await expectRaise(
+    () => asUser(clientUserId, () => client.query(
+      `select public.update_own_client_profile(p_contact => 'River Desk', p_phone => 'not a phone!!', p_email => 'desk@river.example', p_company => 'River Kitchen')`,
+    )),
+    "Enter a phone number using digits, spaces, +, - or brackets",
+  );
+  await become(clientUserId);
+  await client.query(
+    `select public.update_own_client_profile(p_contact => 'River Desk', p_phone => '02079460000', p_email => 'desk@river.example', p_company => 'River Kitchen', p_line1 => '', p_city => '', p_postcode => '', p_billing_line1 => '', p_billing_city => '', p_billing_postcode => '')`,
+  );
+  await client.query("reset role");
+  const clearedClient = (await client.query(`select address, billing_address from public.clients where id = $1`, [clientId])).rows[0];
+  if (JSON.stringify(clearedClient.address) !== "{}" || JSON.stringify(clearedClient.billing_address) !== "{}") {
+    throw new Error(`Cleared client JSON was not empty (${JSON.stringify(clearedClient)})`);
+  }
+  await become(clientUserId);
+  await client.query(
+    `select public.update_own_client_profile(p_contact => 'River Desk', p_phone => '02079460000', p_email => 'desk@river.example', p_company => 'River Kitchen', p_line1 => '10 River Street', p_city => 'London', p_postcode => 'e1 1aa', p_billing_line1 => 'Accounts', p_billing_city => 'London', p_billing_postcode => 'EC2A 1BB')`,
+  );
+  await client.query("reset role");
   await become(clientUserId);
   await client.query(
     `select public.update_own_client_profile(p_contact => 'River Desk', p_phone => '02079460000', p_email => 'desk@river.example')`,
@@ -903,6 +954,29 @@ async function main() {
   await client.query("reset role");
   const endedNotes = await client.query(`select id from public.notifications where type = 'missed_checkin'`);
   if (endedNotes.rowCount !== 0) throw new Error("Missed check-in kept alerting after the shift ended");
+  const endedPositionId = (await client.query(`select id from public.shift_positions where booking_id = $1`, [openBookingId])).rows[0].id;
+  await expectRaise(
+    () => asUser(workerUserId, () => client.query(`select public.record_shift_no_show($1)`, [endedPositionId])),
+    "Scheduler access required",
+  );
+  await expectRaise(
+    () => asUser(financeUserId, () => client.query(`select public.record_shift_no_show($1)`, [endedPositionId])),
+    "Scheduler access required",
+  );
+  await become(ownerId);
+  await client.query(`select public.record_shift_no_show($1)`, [endedPositionId]);
+  await client.query("reset role");
+  const recordedNoShow = (await client.query(`select no_show_recorded_at from public.shift_positions where id = $1`, [endedPositionId])).rows[0];
+  if (!recordedNoShow.no_show_recorded_at) throw new Error("No-show was not recorded");
+  const noShowAudit = await client.query(
+    `select action from public.audit_logs where entity_type = 'shift_position' and entity_id = $1 and action = 'no_show_recorded'`,
+    [String(endedPositionId)],
+  );
+  if (noShowAudit.rowCount !== 1) throw new Error("No-show was not audited");
+  await expectRaise(
+    () => asUser(ownerId, () => client.query(`select public.record_shift_no_show($1)`, [endedPositionId])),
+    "already recorded as a no-show",
+  );
 
   await client.query(
     `insert into public.notifications (agency_id, user_id, type, title, body)
@@ -944,6 +1018,7 @@ async function main() {
   }
   const shownLicence = (assigned.qualifications ?? []).find((row) => row.type === "personal_licence");
   if (!shownLicence || shownLicence.status !== "pending") throw new Error("Client booking view hid the personal licence");
+  if (assigned.noShow !== true) throw new Error("Client booking view did not show the recorded no-show");
   const bareHygiene = (await client.query(
     `insert into public.worker_documents (agency_id, worker_id, document_type, status, storage_path)
      values ($1, $2, 'food_hygiene_l2', 'pending', $3) returning id`,
@@ -1047,6 +1122,7 @@ async function main() {
     "public.update_own_agency_profile(text,text,text,text,text,text,text,boolean)",
     "public.set_own_avatar_path(text)",
     "public.sync_missed_checkin_alerts()",
+    "public.record_shift_no_show(bigint)",
   ];
   const serviceOnly = [
     "public.expire_and_cascade_offers()",

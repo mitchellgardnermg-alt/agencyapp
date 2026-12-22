@@ -19,7 +19,7 @@ export type ClockShift = {
   address?: { line1?: string } | null;
 };
 
-export function ClockPanel({ shift, requirePhoto = false, agencyId = 0 }: { shift: ClockShift | null; requirePhoto?: boolean; agencyId?: number }) {
+export function ClockPanel({ shift, requirePhoto = false, agencyId = 0, timeZone = "Europe/London" }: { shift: ClockShift | null; requirePhoto?: boolean; agencyId?: number; timeZone?: string }) {
   const router = useRouter();
   const photo = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState(false);
@@ -106,7 +106,7 @@ export function ClockPanel({ shift, requirePhoto = false, agencyId = 0 }: { shif
       <h3>{shift.client}</h3>
       <p>{shift.roleName} · {shift.venue}</p>
       <div className="facts">
-        <span>{formatWhen(shift.startsAt)} – {formatWhen(shift.endsAt)}</span>
+        <span>{formatWhen(shift.startsAt, timeZone)} – {formatWhen(shift.endsAt, timeZone)}</span>
         <span>{shift.address?.line1 || "Address on the booking"}</span>
         <span>{shift.uniform || "Follow the venue instructions"}</span>
         <span>£{Number(shift.payRate).toFixed(2)} per hour</span>

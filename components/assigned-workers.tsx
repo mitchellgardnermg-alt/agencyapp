@@ -1,8 +1,17 @@
 import { labelStatus, formatDate } from "@/lib/format";
+import { clientShiftProgress } from "@/lib/domain/client-progress";
 import { documentLabel } from "@/lib/domain/qualifications";
 import type { ClientAssignedWorker } from "@/lib/client-workers";
 
-export function AssignedWorkers({ workers }: { workers: Array<string | ClientAssignedWorker> }) {
+export function AssignedWorkers({
+  workers,
+  startsAt,
+  endsAt,
+}: {
+  workers: Array<string | ClientAssignedWorker>;
+  startsAt?: string;
+  endsAt?: string;
+}) {
   if (workers.length === 0) return <span>Nobody assigned yet</span>;
   return (
     <div>
@@ -19,6 +28,16 @@ export function AssignedWorkers({ workers }: { workers: Array<string | ClientAss
             <div className="grow">
               <b>{worker.name}</b>
               <span>{worker.role}{worker.phone ? ` · ${worker.phone}` : ""}</span>
+              {startsAt && endsAt && (
+                <span className="pill">{clientShiftProgress({
+                  startsAt,
+                  endsAt,
+                  attendanceStatus: worker.attendanceStatus,
+                  clockedInAt: worker.clockedInAt,
+                  clockedOutAt: worker.clockedOutAt,
+                  noShow: worker.noShow,
+                }, new Date())}</span>
+              )}
               <span>Right to work {labelStatus(worker.rightToWork)} · Food hygiene {labelStatus(worker.foodHygiene)}</span>
               {(worker.qualifications ?? []).map((item) => (
                 <span key={item.type}>{documentLabel(item.type)} {labelStatus(item.status)}{item.expiresOn ? ` · expires ${formatDate(item.expiresOn)}` : ""}</span>

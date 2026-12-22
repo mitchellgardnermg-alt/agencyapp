@@ -12,6 +12,8 @@ import {
   workerCompleteness,
   workerEmergency,
   workerProfileSchema,
+  compactPostal,
+  isPhoneNumber,
 } from "./profile";
 
 describe("profile edits", () => {
@@ -156,6 +158,41 @@ describe("profile edits", () => {
     if (!parsed.success) {
       expect(firstFieldErrors(parsed.error).name).toBe("Enter your full name");
     }
+  });
+
+  it("rejects a phone that is not a phone number", () => {
+    expect(workerProfileSchema.safeParse({ name: "Test Worker", phone: "not a phone!!" }).success).toBe(false);
+    expect(workerProfileSchema.safeParse({ name: "Test Worker", emergencyPhone: "call me" }).success).toBe(false);
+    expect(clientProfileSchema.safeParse({
+      company: "River Kitchen Ltd",
+      contact: "River Kitchen",
+      phone: "not a phone!!",
+      email: "desk@river.example",
+    }).success).toBe(false);
+    expect(agencyProfileSchema.safeParse({
+      legalName: "Harbour Hospitality Ltd",
+      displayName: "Harbour",
+      phone: "abc",
+      email: "",
+    }).success).toBe(false);
+    expect(isPhoneNumber("07123 456789")).toBe(true);
+    expect(isPhoneNumber("+44 (0)20 7946 0000")).toBe(true);
+    expect(isPhoneNumber("")).toBe(true);
+    expect(isPhoneNumber("123")).toBe(false);
+  });
+
+  it("stores an empty address or emergency contact as {}", () => {
+    expect(compactPostal("", "", "")).toEqual({});
+    expect(compactPostal("1 High Street", "", "")).toEqual({ line1: "1 High Street", city: null, postcode: null });
+    const parsed = workerProfileSchema.parse({ name: "Test Worker" });
+    expect(workerAddress(parsed)).toEqual({});
+    expect(workerEmergency(parsed)).toEqual({});
+    const client = clientProfileSchema.parse({
+      company: "River Kitchen Ltd",
+      contact: "River Kitchen",
+      email: "desk@river.example",
+    });
+    expect(clientAddresses(client)).toEqual({ address: {}, billing: {} });
   });
 
   it("accepts a profile photo as PNG, JPEG or WebP under 2 MB", () => {

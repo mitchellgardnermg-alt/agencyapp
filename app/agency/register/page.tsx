@@ -27,8 +27,8 @@ export default async function RegisterPage({ searchParams }: { searchParams: Pro
       .select("id, starts_at, ends_at, job_roles(name), shift_positions(status, workers!shift_positions_assigned_worker_id_fkey(display_name))")
       .eq("agency_id", session.membership.agency_id)
       .eq("venue_id", venueId)
-      .gte("starts_at", start.toISOString())
       .lt("starts_at", end.toISOString())
+      .gt("ends_at", start.toISOString())
       .neq("status", "cancelled")
       .order("starts_at"))
     : { data: [] };

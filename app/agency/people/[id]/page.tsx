@@ -8,8 +8,9 @@ import { signedAvatarUrl } from "@/lib/avatars";
 import { documentExpiryState } from "@/lib/domain/assignment";
 import { documentLabel } from "@/lib/domain/qualifications";
 import { textField } from "@/lib/domain/profile";
-import { londonToday } from "@/lib/dates";
-import { formatDate, labelStatus } from "@/lib/format";
+import { zonedToday } from "@/lib/dates";
+import { loadAgencyTimeZone } from "@/lib/agency-timezone";
+import { formatDate, formatWhen, labelStatus } from "@/lib/format";
 import { one } from "@/lib/rows";
 import { requireRole, SCHEDULER_ROLES, STAFF_ROLES } from "@/lib/session";
 import { missingDatabaseChange, must } from "@/lib/errors";
@@ -25,7 +26,10 @@ export default async function WorkerPage({ params, searchParams }: { params: Pro
     : await must(Promise.resolve(fullWorker));
   if (!worker) notFound();
   const { data: documents } = await must(session.supabase.from("worker_documents").select("id, document_type, status, share_code, checked_on, expires_on, storage_path, created_at").eq("worker_id", worker.id).order("created_at", { ascending: false }));
-  const today = londonToday();
+  const timeZone = await loadAgencyTimeZone(session.supabase, session.membership.agency_id);
+  const today = zonedToday(timeZone);
+  const noShowQuery = await session.supabase.from("shift_positions").select("id, no_show_recorded_at, bookings(starts_at, clients(company_name), venues(name))").eq("assigned_worker_id", worker.id).eq("agency_id", session.membership.agency_id).not("no_show_recorded_at", "is", null).order("no_show_recorded_at", { ascending: false }).limit(20);
+  const noShows = noShowQuery.error && missingDatabaseChange(noShowQuery.error) ? [] : (noShowQuery.data ?? []);
   const canReview = (SCHEDULER_ROLES as readonly string[]).includes(session.membership.role);
   const canInvite = (SCHEDULER_ROLES as readonly string[]).includes(session.membership.role);
   const photoUrl = await signedAvatarUrl(session.supabase, one(worker.profiles)?.avatar_path);
@@ -75,6 +79,23 @@ export default async function WorkerPage({ params, searchParams }: { params: Pro
           </form>
         )}
       </div>
+      {noShows.length > 0 && (
+        <div className="card">
+          <h3>Recorded no-shows</h3>
+          {noShows.map((row) => {
+            const booking = one(row.bookings);
+            return (
+              <div className="clientrow" key={row.id}>
+                <div className="grow">
+                  <b>{one(booking?.clients)?.company_name ?? "Client"} · {one(booking?.venues)?.name ?? "Venue"}</b>
+                  <span>{booking?.starts_at ? formatWhen(booking.starts_at, timeZone) : ""}</span>
+                </div>
+                <span className="pill red">No show</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
       <QualificationList documents={documents ?? []} today={today} />
       <div className="card">
         <h3>Compliance</h3>

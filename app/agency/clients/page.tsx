@@ -23,7 +23,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
           <label>Company<input name="company" required /></label>
           <label>Contact name<input name="contact" /></label>
           <label>Email<input name="email" type="email" required /></label>
-          <label>Phone<input name="phone" /></label>
+          <label>Phone<input name="phone" maxLength={30} inputMode="tel" autoComplete="tel" /></label>
           <label>First venue<input name="venue" required placeholder="Southwark Kitchen" /></label>
           <label>Address<input name="line1" required /></label>
           <label>City<input name="city" required defaultValue="London" /></label>

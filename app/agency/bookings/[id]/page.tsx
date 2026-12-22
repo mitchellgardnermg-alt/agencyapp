@@ -1,26 +1,32 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { acceptApplication, assignWorker, cancelBooking, copyBooking, declineApplication, offerSelected, offerWorker, repeatBooking, updateBooking } from "@/app/agency/actions";
+import { acceptApplication, assignWorker, cancelBooking, copyBooking, declineApplication, offerSelected, offerWorker, recordNoShow, repeatBooking, updateBooking } from "@/app/agency/actions";
 import { loadMissedCheckIns } from "@/lib/agency/missed-checkins";
+import { loadNoShowsToRecord } from "@/lib/agency/no-shows";
 import { signedAvatarMap } from "@/lib/avatars";
 import { Flash } from "@/components/flash";
 import { wallDateTime } from "@/lib/dates";
 import { formatPounds, formatWhen, labelStatus } from "@/lib/format";
 import { one } from "@/lib/rows";
 import { requireRole, SCHEDULER_ROLES, STAFF_ROLES } from "@/lib/session";
-import { must } from "@/lib/errors";
+import { missingDatabaseChange, must } from "@/lib/errors";
 
 export default async function BookingDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; notice?: string }> }) {
   const { id } = await params;
   const query = await searchParams;
   const bookingId = Number(id);
   const session = await requireRole(STAFF_ROLES);
-  const { data: booking, error: bookingError } = await session.supabase.from("bookings").select("id, client_id, venue_id, job_role_id, starts_at, ends_at, status, workers_required, pay_rate, charge_rate, break_minutes, uniform_requirements, cancellation_reason, clients(company_name), venues(name), job_roles(name), shift_positions(id, status, position_number, pay_rate, workers!shift_positions_assigned_worker_id_fkey(display_name, profiles(avatar_path)))").eq("id", bookingId).eq("agency_id", session.membership.agency_id).maybeSingle();
+  const bookingSelect = "id, client_id, venue_id, job_role_id, starts_at, ends_at, status, workers_required, pay_rate, charge_rate, break_minutes, uniform_requirements, cancellation_reason, clients(company_name), venues(name), job_roles(name), shift_positions(id, status, position_number, pay_rate, no_show_recorded_at, workers!shift_positions_assigned_worker_id_fkey(display_name, profiles(avatar_path)))";
+  const fallbackSelect = "id, client_id, venue_id, job_role_id, starts_at, ends_at, status, workers_required, pay_rate, charge_rate, break_minutes, uniform_requirements, cancellation_reason, clients(company_name), venues(name), job_roles(name), shift_positions(id, status, position_number, pay_rate, workers!shift_positions_assigned_worker_id_fkey(display_name, profiles(avatar_path)))";
+  const fullBooking = await session.supabase.from("bookings").select(bookingSelect).eq("id", bookingId).eq("agency_id", session.membership.agency_id).maybeSingle();
+  const { data: booking, error: bookingError } = fullBooking.error && missingDatabaseChange(fullBooking.error)
+    ? await session.supabase.from("bookings").select(fallbackSelect).eq("id", bookingId).eq("agency_id", session.membership.agency_id).maybeSingle()
+    : fullBooking;
   if (bookingError) throw new Error(bookingError.message);
   if (!booking) notFound();
   const canAssign = (SCHEDULER_ROLES as readonly string[]).includes(session.membership.role) && ["unfilled", "partially_filled"].includes(booking.status);
   const canChange = (SCHEDULER_ROLES as readonly string[]).includes(session.membership.role) && !["cancelled", "completed", "in_progress"].includes(booking.status);
-  const [{ data: candidates, error }, { data: agency }, { data: venues }, { data: roles }, { data: applications }, missed] = await Promise.all([
+  const [{ data: candidates, error }, { data: agency }, { data: venues }, { data: roles }, { data: applications }, missed, noShows] = await Promise.all([
     canAssign
       ? session.supabase.rpc("get_assignment_candidates", { p_booking_id: bookingId })
       : Promise.resolve({ data: [], error: null }),
@@ -33,6 +39,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
       : Promise.resolve({ data: [] }),
     must(session.supabase.from("shift_applications").select("id, status, created_at, workers!shift_applications_worker_id_fkey(display_name, profiles(avatar_path))").eq("booking_id", bookingId).eq("agency_id", session.membership.agency_id).order("created_at")),
     loadMissedCheckIns(session.supabase, session.membership.agency_id),
+    loadNoShowsToRecord(session.supabase, session.membership.agency_id),
   ]);
   const photos = await signedAvatarMap(session.supabase, [
     ...(booking.shift_positions ?? []).map((position) => one(one(position.workers)?.profiles)?.avatar_path),
@@ -67,10 +74,34 @@ export default async function BookingDetailPage({ params, searchParams }: { para
           ))}
         </div>
       )}
+      {noShows.filter((row) => row.bookingId === booking.id).length > 0 && (
+        <div className="card missed">
+          <h3>No-shows to record</h3>
+          <p>This shift has ended and the assigned worker never clocked in. Recording a no-show writes it to the audit log and stops a later clock-in.</p>
+          {noShows.filter((row) => row.bookingId === booking.id).map((row) => (
+            <div className="alert" key={row.positionId}>
+              <div className="grow">
+                <b>{row.workerName}</b>
+                <span>Ended {formatWhen(row.endsAt, timeZone)}</span>
+              </div>
+              {(SCHEDULER_ROLES as readonly string[]).includes(session.membership.role) ? (
+                <form action={recordNoShow}>
+                  <input type="hidden" name="positionId" value={row.positionId} />
+                  <input type="hidden" name="bookingId" value={booking.id} />
+                  <button className="rowbtn" type="submit">Record no-show</button>
+                </form>
+              ) : (
+                <span className="pill red">No clock-in</span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
       <div className="card">
         <h3>Positions</h3>
         {(booking.shift_positions ?? []).sort((a, b) => a.position_number - b.position_number).map((position) => {
           const late = missed.some((row) => row.positionId === position.id);
+          const recordedNoShow = "no_show_recorded_at" in position && Boolean(position.no_show_recorded_at);
           const worker = one(position.workers);
           const photo = photos.get(one(worker?.profiles)?.avatar_path ?? "");
           return (
@@ -82,7 +113,7 @@ export default async function BookingDetailPage({ params, searchParams }: { para
                 ) : null}
                 <div><b>Position {position.position_number}</b><span>{worker?.display_name ?? "Unfilled"}{position.pay_rate ? ` · ${formatPounds(Number(position.pay_rate))}/hr` : ""}</span></div>
               </div>
-              <span className={`pill ${late ? "red" : ""}`}>{late ? "Not clocked in" : labelStatus(position.status)}</span>
+              <span className={`pill ${late || recordedNoShow ? "red" : ""}`}>{recordedNoShow ? "No show" : late ? "Not clocked in" : labelStatus(position.status)}</span>
             </div>
           );
         })}

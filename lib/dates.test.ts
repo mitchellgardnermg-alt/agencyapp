@@ -29,7 +29,7 @@ describe("Europe/London shift times", () => {
 
   it("uses the same equal-time rule for availability windows", () => {
     const source = readFileSync("app/employee/actions.ts", "utf8");
-    expect(source).toContain("const interval = shiftInterval(parsed.data.date, parsed.data.start, parsed.data.end)");
+    expect(source).toContain("shiftInterval(parsed.data.date, parsed.data.start, parsed.data.end");
     expect(source).toContain("if (!interval.ok) fail(interval.error)");
   });
 

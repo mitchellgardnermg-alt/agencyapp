@@ -17,10 +17,10 @@ export default async function WorkerPreviewOffers({ params }: { params: Promise<
           <div className="approve" key={offer.id}>
             <div className="grow">
               <b>{offer.client} · {offer.role}</b>
-              <span>{offer.venue} · {formatWhen(offer.startsAt)} – {formatWhen(offer.endsAt)} · {formatPounds(offer.payRate)}/hr</span>
+              <span>{offer.venue} · {formatWhen(offer.startsAt, frame.worker.timeZone)} – {formatWhen(offer.endsAt, frame.worker.timeZone)} · {formatPounds(offer.payRate)}/hr</span>
             </div>
             <span className="pill">{labelStatus(offer.status)}</span>
-            {offer.status === "pending" && offer.expiresAt && <span>Expires {formatWhen(offer.expiresAt)}</span>}
+            {offer.status === "pending" && offer.expiresAt && <span>Expires {formatWhen(offer.expiresAt, frame.worker.timeZone)}</span>}
           </div>
         ))}
       </div>

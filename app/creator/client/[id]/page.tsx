@@ -16,7 +16,7 @@ export default async function ClientPreviewHome({ params }: { params: Promise<{ 
         {upcoming.length === 0 && <p>No upcoming bookings.</p>}
         {upcoming.map((booking) => (
           <div className="clientrow" key={booking.id}>
-            <div className="grow"><b>{booking.role} × {booking.needed}</b><span>{booking.venue} · {formatWhen(booking.startsAt)} · {booking.workers.join(", ") || "Unfilled"}</span></div>
+            <div className="grow"><b>{booking.role} × {booking.needed}</b><span>{booking.venue} · {formatWhen(booking.startsAt, frame.client.timeZone)} · {booking.workers.join(", ") || "Unfilled"}</span></div>
             <span className="pill">{labelStatus(booking.status)} · {booking.filled}/{booking.needed}</span>
           </div>
         ))}
